@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Nag River Drivers</title>
+<link rel="stylesheet" href="lib/leaflet.css">
+<style>
+:root{--brand:#0A6C74;--brand-d:#07525A;--bg:#EDF2F1;--card:#fff;--line:#D5DEDD;--ink:#16302F;--muted:#5D7472;--ok:#1E8E3E;--warn:#C77700;--bad:#C62828;--grey:#8A9897}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.hidden{display:none!important}
+header{background:var(--brand-d);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:500}
+header h1{font-size:17px;margin:0;flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header small{display:block;font-weight:400;opacity:.8;font-size:12px}
+header button{background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:8px;padding:6px 10px;font-size:13px}
+main{padding:12px 12px 90px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.card h2{font-size:15px;margin:0 0 10px;font-weight:600}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;color:var(--ink)}
+input[type=checkbox]{width:22px;height:22px;flex:none}
+textarea{min-height:90px}
+button{font:inherit;cursor:pointer}
+.btn{display:block;width:100%;padding:13px;border:0;border-radius:10px;background:var(--brand);color:#fff;font-weight:600;font-size:15px;margin-top:14px}
+.btn.sec{background:#fff;color:var(--brand);border:1px solid var(--brand)}
+.btn.red{background:var(--bad)}
+.btn.small{display:inline-block;width:auto;padding:8px 12px;font-size:13px;margin-top:0}
+.btn:disabled{opacity:.5}
+.muted{color:var(--muted);font-size:13px}
+.err{color:var(--bad);font-size:14px;margin-top:10px;min-height:1em}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{flex:1}
+.duty{text-align:center;padding:18px 14px}
+.duty .big{font-size:22px;font-weight:700;margin:4px 0}
+.dutybtn{width:100%;padding:22px;border:0;border-radius:16px;font-size:22px;font-weight:800;color:#fff;letter-spacing:.5px;margin-top:10px}
+.dutybtn.on{background:var(--ok)}.dutybtn.off{background:var(--bad)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.stat{background:var(--bg);border-radius:10px;padding:8px}
+.stat b{display:block;font-size:18px}.stat span{font-size:12px;color:var(--muted)}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.act{border:1px solid var(--line);background:#fff;border-radius:12px;padding:16px 8px;font-size:15px;font-weight:600;color:var(--ink)}
+.act i{display:block;font-style:normal;font-size:24px;margin-bottom:4px}
+.act.warn{border-color:#F2C27A;background:#FFF6E8}
+.bigact{display:flex;align-items:center;gap:14px;width:100%;padding:18px 16px;margin-bottom:10px;border:1px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);font-size:20px;font-weight:800;text-align:left}
+.bigact i{font-style:normal;font-size:30px}
+.bigact small{display:block;font-size:13px;font-weight:400;color:var(--muted)}
+.pick{display:block;width:100%;padding:15px 14px;margin-bottom:8px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font-size:17px;font-weight:600;text-align:left}
+.check{display:flex;gap:10px;align-items:center;padding:10px;border-radius:10px;background:#FFF1F0;border:1px solid #F5C2BE;margin-bottom:8px;font-size:14px}
+.check span{flex:1}
+.check.tip{background:#FFF8E6;border-color:#F2D58A}
+.msgbox{background:#E8F3FF;border:2px solid #2F6FD6;border-radius:12px;padding:14px;margin-bottom:12px}
+.msgbox .tx{font-size:19px;font-weight:700;margin:6px 0}
+.list .item{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);align-items:flex-start}
+.list .item:last-child{border-bottom:0}
+.item .t{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;min-width:46px}
+.item .b{flex:1}
+.item .b small{display:block;color:var(--muted)}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none;margin-top:4px}
+.g{background:var(--ok)}.o{background:var(--warn)}.r{background:var(--bad)}.x{background:var(--grey)}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:600}
+nav.tabs button{flex:1;border:0;background:none;padding:9px 2px 11px;font-size:12px;color:var(--muted)}
+nav.tabs button i{display:block;font-style:normal;font-size:20px}
+nav.tabs button.on{color:var(--brand);font-weight:700}
+#map,#pmap{height:44vh;border-radius:12px;border:1px solid var(--line);margin-bottom:12px;z-index:1}
+#pmap{height:38vh}
+.alert{padding:10px 12px;border-radius:10px;margin-bottom:8px;font-size:14px;background:#FFF1F0;border:1px solid #F5C2BE}
+.alert.w{background:#FFF8E6;border-color:#F2D58A}
+.drv{display:flex;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;margin-bottom:8px}
+.drv .b{flex:1;min-width:0}
+.drv .n{font-weight:700}
+.drv small{display:block;color:var(--muted)}
+.drv .bt{display:flex;flex-direction:column;gap:6px}
+.pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:20px;background:var(--bg);color:var(--muted);margin-right:4px}
+.pill.g{background:#E3F4E8;color:var(--ok)}.pill.r{background:#FDE7E7;color:var(--bad)}.pill.o{background:#FFF1DC;color:var(--warn)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border:1px solid var(--line);padding:6px;text-align:left;white-space:nowrap}
+th{background:var(--bg)}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:900;display:flex;align-items:flex-end}
+.sheet{background:#fff;width:100%;max-height:85vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px 16px 24px}
+.sheet h3{margin:0 0 10px;font-size:17px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.chip{border:1px solid var(--line);background:#fff;border-radius:20px;padding:8px 14px;font-size:14px}
+.chip.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+#toast{position:fixed;left:16px;right:16px;bottom:80px;background:#16302F;color:#fff;padding:12px 14px;border-radius:10px;z-index:1000;font-size:14px;text-align:center}
+.cred{background:var(--bg);border-radius:10px;padding:12px;font-size:16px;margin-top:10px}
+.cred b{font-family:ui-monospace,monospace;font-size:20px;letter-spacing:1px}
+.mk{background:none;border:0}
+.mk div{width:34px;height:34px;border-radius:50%;color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.leaflet-tooltip{font-size:12px}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<section id="v-login" class="hidden">
+  <header><h1>Nag River Drivers</h1></header>
+  <main>
+    <div class="card">
+      <h2>Login</h2>
+      <label>Login ID</label>
+      <input id="li-id" autocapitalize="none" autocomplete="username" placeholder="jaise akshay">
+      <label>PIN / Password</label>
+      <input id="li-pw" type="password" autocomplete="current-password">
+      <button class="btn" id="li-go">Login</button>
+      <div class="err" id="li-err"></div>
+    </div>
+    <p class="muted">Login ID aur PIN admin (Arshi madam / Anuj sir) se milega.</p>
+  </main>
+</section>
+
+<!-- FIRST LOGIN: SET OWN PASSWORD -->
+<section id="v-newpw" class="hidden">
+  <header><h1>Apna password set karein</h1></header>
+  <main>
+    <div class="card">
+      <p class="muted" style="margin-top:0">Pehli baar login hua hai. Ab apna khud ka password chunein (kam se kam 6 akshar). Agli baar isi se login hoga.</p>
+      <label>Naya password</label>
+      <input id="np-1" type="password">
+      <label>Dobara likhein</label>
+      <input id="np-2" type="password">
+      <button class="btn" id="np-go">Save</button>
+      <div class="err" id="np-err"></div>
+    </div>
+  </main>
+</section>
+
+<!-- DRIVER -->
+<section id="v-driver" class="hidden">
+  <header><h1 id="d-name">Driver<small id="d-veh"></small></h1><button id="d-menu">Menu</button></header>
+  <main>
+    <div id="d-msg"></div>
+    <div id="d-checks"></div>
+    <div id="d-off" class="card duty">
+      <div class="muted">Duty OFF</div>
+      <button class="dutybtn on" id="d-start">DUTY START</button>
+    </div>
+    <div id="d-on" class="hidden">
+      <div class="card duty" style="padding:12px">
+        <div class="big" style="color:var(--ok)">Duty ON</div>
+        <div class="muted" id="d-since"></div>
+        <div id="d-last" style="margin-top:6px;font-weight:600"></div>
+      </div>
+      <button class="bigact" data-a="pickup"><i>🧍</i><span>PICKUP<small>kisko pick kiya</small></span></button>
+      <button class="bigact" data-a="drop"><i>🏁</i><span>DROP<small>kisko drop kiya</small></span></button>
+      <button class="bigact" data-a="with"><i>🚗</i><span>KISKE SAATH<small>abhi gaadi mein kaun hai</small></span></button>
+      <button class="dutybtn off" id="d-end" style="margin-top:22px;padding:16px;font-size:18px">DUTY END</button>
+    </div>
+    <div class="muted" id="d-wait" style="text-align:center;margin-top:10px"></div>
+  </main>
+</section>
+
+<!-- ADMIN -->
+<section id="v-admin" class="hidden">
+  <header><h1 id="a-title">Live<small id="a-sub"></small></h1><button id="a-refresh">Refresh</button></header>
+  <main>
+    <div id="t-live">
+      <div id="a-upd"></div>
+      <div id="a-alerts"></div>
+      <div id="map"></div>
+      <div id="a-routebar" class="hidden card row" style="padding:8px 12px"><span id="a-routetxt" class="muted"></span><button class="btn small sec" id="a-routeclear" style="flex:none">Route hatao</button></div>
+      <button class="btn sec" id="a-share" style="margin:0 0 12px">📤 Vehicle status WhatsApp pe share karo</button>
+      <div id="a-live"></div>
+    </div>
+    <div id="t-log" class="hidden">
+      <div class="card">
+        <div class="row">
+          <div><label>Date</label><input type="date" id="lg-date"></div>
+          <div><label>Driver</label><select id="lg-drv"><option value="">Sab</option></select></div>
+        </div>
+        <button class="btn sec" id="lg-route">Is din ka route map pe dekho</button>
+      </div>
+      <div class="card"><div class="list" id="lg-list"></div></div>
+    </div>
+    <div id="t-report" class="hidden">
+      <div class="card">
+        <label>Month</label>
+        <input type="month" id="rp-month">
+        <button class="btn" id="rp-share">Excel (CSV) share karo</button>
+        <p class="muted">GPS km phone se gine gaye hain (approx). Odometer km un readings se hai jo aap Log mein meter photo dekh kar bharte ho. Vendor bill se milane ke liye.</p>
+      </div>
+      <div id="rp-out"></div>
+    </div>
+    <div id="t-drivers" class="hidden">
+      <button class="btn" id="dr-add" style="margin-top:0;margin-bottom:12px">+ Naya driver add karo</button>
+      <div id="dr-list"></div>
+      <div class="card"><h2>Admins</h2><div class="list" id="ad-list"></div><button class="btn sec" id="ad-add">+ Admin add karo</button></div>
+    </div>
+    <div id="t-settings" class="hidden">
+      <div class="card">
+        <h2>Jagahein (Prozone, Office, NMC...)</h2>
+        <p class="muted" style="margin-top:0">Map pe tap karke jagah chuno, naam aur radius daalo. Ya Live tab mein driver ke "⋯" se uski current location ko jagah bana do. Gaadi ke pahunchne / nikalne ka time apne aap record hoga.</p>
+        <div id="pmap"></div>
+        <div class="row">
+          <div><label>Naam</label><input id="pl-name" placeholder="Office"></div>
+          <div style="flex:.5"><label>Radius (m)</label><input id="pl-r" type="number" value="150"></div>
+        </div>
+        <button class="btn" id="pl-save">Jagah save karo</button>
+        <div class="list" id="pl-list" style="margin-top:10px"></div>
+      </div>
+      <div class="card">
+        <h2>Reporting</h2>
+        <div class="row">
+          <div><label>Report time</label><input type="time" id="cf-time" value="09:00"></div>
+          <div><label>Kahan</label><select id="cf-place"><option value="">-</option></select></div>
+        </div>
+        <label>Duty auto end (raat, ghante)</label>
+        <select id="cf-end"><option>20</option><option>21</option><option selected>22</option><option>23</option></select>
+        <label>Staff naam (driver ki Pickup / Drop / Kiske saath list, har line pe ek)</label>
+        <textarea id="cf-staff" placeholder="Abu sir&#10;Sabir sir&#10;Khushal sir"></textarea>
+        <button class="btn" id="cf-save">Settings save karo</button>
+      </div>
+      <div class="card">
+        <h2>Is phone pe alerts</h2>
+        <label class="row" style="margin:0;color:var(--ink);font-size:15px"><input type="checkbox" id="al-on" style="flex:none"> <span>Notification bhejo: gaadi problem, duty start nahi, signal band</span></label>
+        <p class="muted">Phone lagbhag har 15-30 min mein check karta hai, isliye alert thoda der se aa sakta hai. Turant dekhne ke liye app kholein.</p>
+      </div>
+      <div class="card">
+        <h2>App update</h2>
+        <div class="muted" id="up-info"></div>
+        <button class="btn sec" id="up-check">Abhi update check karo</button>
+        <button class="btn hidden" id="up-allow">Apne aap update hone do (Allow)</button>
+      </div>
+      <div class="card hidden" id="hist-card">
+        <h2>Badlav ka record (sirf Master)</h2>
+        <p class="muted" style="margin-top:0">Admins ne jo badla ya hataya, wo yahan dikhta hai. "Wapas karo" se cheez pehle jaisi ho jati hai.</p>
+        <div class="list" id="hist-list"></div>
+        <h2 style="margin-top:16px">Phones pe app version</h2>
+        <div class="list" id="ver-list"></div>
+      </div>
+      <div class="card">
+        <h2>Mera account</h2>
+        <div class="muted" id="me-info"></div>
+        <label>Naya password</label>
+        <input type="password" id="me-pw">
+        <button class="btn sec" id="me-pwgo">Password badlo</button>
+        <button class="btn red" id="me-out">Logout</button>
+        <p class="muted" id="me-ver"></p>
+      </div>
+    </div>
+  </main>
+  <nav class="tabs">
+    <button data-t="live" class="on"><i>🗺️</i>Live</button>
+    <button data-t="log"><i>📋</i>Log</button>
+    <button data-t="report"><i>📊</i>Report</button>
+    <button data-t="drivers"><i>👤</i>Drivers</button>
+    <button data-t="settings"><i>⚙️</i>Settings</button>
+  </nav>
+</section>
+
+<div id="toast" class="hidden"></div>
+
+<script src="lib/leaflet.js"></script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const A = window.Android;
+try { A.webOk(); } catch (e) {} // tells the app this screen file started properly
+const IST = 5.5 * 3600000;
+const dayKey = ms => new Date(ms + IST).toISOString().slice(0, 10);
+const hm = ms => { if (!ms) return "-"; const d = new Date(ms + IST); return d.toISOString().slice(11, 16); };
+const ago = ms => { if (!ms) return "kabhi nahi"; const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); if (s < 60) return s + " sec"; if (s < 3600) return Math.round(s / 60) + " min"; if (s < 86400) return Math.round(s / 3600) + " ghante"; return Math.round(s / 86400) + " din"; };
+const rnd = n => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
+let S = {};
+
+// ---------------------------------------------------------------- native bridge
+const pending = {}; let seq = 0;
+window.__cb = (id, ok, data) => { const p = pending[id]; if (!p) return; delete pending[id]; ok ? p.res(data) : p.rej(new Error(data)); };
+function nat(fn, ...args) { return new Promise((res, rej) => { const id = "c" + (++seq); pending[id] = {res, rej}; A[fn](...args, id); }); }
+async function api(method, path, body, query) {
+  const t = await nat("api", method, path, query || "", body == null ? "" : JSON.stringify(body));
+  return t ? JSON.parse(t) : null;
+}
+const MSG = {
+  INVALID_LOGIN_CREDENTIALS: "Login ID ya PIN galat hai", INVALID_PASSWORD: "Login ID ya PIN galat hai", EMAIL_NOT_FOUND: "Login ID ya PIN galat hai",
+  NO_INTERNET: "Internet nahi hai. Net on karke dobara try karein.", DEACTIVATED: "Ye login band kar diya gaya hai. Admin se baat karein.",
+  NOT_REGISTERED: "Ye login abhi registered nahi hai. Admin se baat karein.",
+  EMAIL_EXISTS: "Ye Login ID pehle se kisi ke paas hai", TOO_MANY_ATTEMPTS_TRY_LATER: "Bahut baar try hua. Thodi der baad karein.",
+  "Permission denied": "Permission nahi hai", USER_DISABLED: "Ye login band hai", CREDENTIAL_TOO_OLD_LOGIN_AGAIN: "Pehle logout karke dobara login karein, phir password badlein"
+};
+const msg = e => { const m = (e && e.message) || String(e); for (const k in MSG) if (m.indexOf(k) === 0) return MSG[k]; if (m.indexOf("WEAK_PASSWORD") === 0) return "Password kam se kam 6 akshar ka ho"; return m; };
+function toast(t, ms) { const el = $("#toast"); el.textContent = t; el.classList.remove("hidden"); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.add("hidden"), ms || 2600); }
+window.toast = toast;
+function show(id) { $$("body > section").forEach(s => s.classList.add("hidden")); $("#v-" + id).classList.remove("hidden"); }
+let backHandler = null;
+window.onNativeBack = () => { if (closeSheet()) return true; if (backHandler) { backHandler(); return true; } return false; };
+
+// ---------------------------------------------------------------- sheet
+function sheet(html) {
+  closeSheet();
+  const bg = document.createElement("div"); bg.className = "sheet-bg"; bg.id = "sheet";
+  bg.innerHTML = '<div class="sheet">' + html + "</div>";
+  bg.addEventListener("click", e => { if (e.target === bg) closeSheet(); });
+  document.body.appendChild(bg); return bg;
+}
+function closeSheet() { const s = $("#sheet"); if (!s) return false; s.remove(); if (s._onclose) s._onclose(); return true; }
+/** In-app yes/no question (the phone's own confirm box does not work inside the app). */
+function ask(text, yes, red) {
+  return new Promise(res => {
+    let done = false;
+    const s = sheet("<h3>" + esc(text).replace(/\n/g, "<br>") + '</h3><button class="btn ' + (red ? "red" : "") + '" id="q-y">' + esc(yes || "Haan") + '</button><button class="btn sec" id="q-n">Nahi</button>');
+    s._onclose = () => { if (!done) { done = true; res(false); } };
+    s.querySelector("#q-y").onclick = () => { done = true; closeSheet(); res(true); };
+    s.querySelector("#q-n").onclick = () => closeSheet();
+  });
+}
+
+// ---------------------------------------------------------------- start
+function start() {
+  S = JSON.parse(A.session());
+  stopTimers();
+  if (!S.loggedIn) { show("login"); return; }
+  if (S.mustChange) { show("newpw"); return; }
+  if (S.role === "admin" || S.role === "master") startAdmin(); else startDriver();
+  api("PUT", "ver/" + S.uid, {n: S.name, r: S.role, a: S.version, w: S.web, t: Date.now()}).catch(() => {});
+}
+window.onLoggedOut = () => { stopTimers(); start(); };
+
+$("#li-go").onclick = async () => {
+  const id = $("#li-id").value.trim(), pw = $("#li-pw").value;
+  $("#li-err").textContent = "";
+  if (!id || !pw) { $("#li-err").textContent = "Login ID aur PIN dono daalein"; return; }
+  $("#li-go").disabled = true;
+  try { await nat("login", id, pw); $("#li-pw").value = ""; start(); }
+  catch (e) { $("#li-err").textContent = msg(e); }
+  $("#li-go").disabled = false;
+};
+$("#np-go").onclick = async () => {
+  const a = $("#np-1").value, b = $("#np-2").value;
+  $("#np-err").textContent = "";
+  if (a.length < 6) { $("#np-err").textContent = "Password kam se kam 6 akshar ka ho"; return; }
+  if (a !== b) { $("#np-err").textContent = "Dono password same nahi hain"; return; }
+  $("#np-go").disabled = true;
+  try { await nat("changePassword", a); $("#np-1").value = $("#np-2").value = ""; toast("Password set ho gaya"); start(); }
+  catch (e) { $("#np-err").textContent = msg(e); }
+  $("#np-go").disabled = false;
+};
+
+const isMaster = () => S.role === "master";
+const dm = ms => { const d = new Date(ms + IST).toISOString(); return d.slice(8, 10) + "-" + d.slice(5, 7) + " " + d.slice(11, 16); };
+/** A change made by an admin: done, and written to the record so the master can see it and take it back. */
+async function change(method, path, body, desc) {
+  let before = null;
+  try { before = await api("GET", path); } catch (e) {}
+  const r = await api(method, path, body);
+  const t = Date.now();
+  const e = {t, by: S.uid, n: S.name, m: method, p: path, x: desc};
+  if (before != null) e.b = JSON.stringify(before);
+  api("PUT", "audit/" + t + "_" + S.uid.slice(0, 8), e).catch(() => {});
+  return r;
+}
+const UPD = {none: "Aap latest version pe ho", recent: "Aap latest version pe ho", busy: "Check chal raha hai...", web: "Screen update ho gayi ✓", apk_installing: "Naya version install ho raha hai. App band hokar update hogi, phir dobara kholein.",
+  apk_needs_permission: "Pehle \"Allow\" dabakar update ki permission dein", apk_later: "Duty khatam hone ke baad update ho jayega", error: "Check nahi ho paya. Net dekh kar dobara try karein."};
+async function updateNow() { toast("Check ho raha hai..."); try { const r = await nat("checkUpdate"); toast(UPD[r] || r, 5000); } catch (e) { toast(msg(e)); } }
+
+let timers = [];
+function every(fn, ms) { fn(); timers.push(setInterval(fn, ms)); }
+function stopTimers() { timers.forEach(clearInterval); timers = []; }
+
+// ================================================================ DRIVER
+let cfg = {};
+try { cfg = JSON.parse(localStorage.cfg || "{}"); } catch (e) {}
+function loadCfg() { api("GET", "config").then(c => { cfg = c || {}; localStorage.cfg = JSON.stringify(cfg); }).catch(() => {}); }
+function setDriverHeader() {
+  $("#d-name").firstChild.textContent = S.name || "Driver";
+  $("#d-veh").textContent = S.vehicle || "";
+}
+function startDriver() {
+  show("driver");
+  setDriverHeader();
+  nat("refreshMe").then(t => { S = JSON.parse(t); setDriverHeader(); })
+    .catch(e => { const m = e.message || ""; if (m === "DEACTIVATED" || m === "NOT_REGISTERED") { toast(msg(e), 5000); A.logout(); } });
+  loadCfg();
+  nat("checkMsg").then(renderDriver).catch(() => {});
+  every(renderDriver, 4000);
+}
+window.onNativeResume = () => {
+  if (!$("#v-driver").classList.contains("hidden")) { renderDriver(); loadCfg(); nat("checkMsg").then(renderDriver).catch(() => {}); }
+  if (!$("#v-admin").classList.contains("hidden")) { renderUpd(); if (tab === "live") loadLive(); if (tab === "settings") renderSettings(); }
+};
+window.onDutyChanged = on => { renderDriver(); toast(on ? "Duty ON ✓" : "Duty band ho gayi"); };
+window.onDutyError = e => { if (e === "LOCATION_DENIED") toast("Location permission ke bina duty start nahi hogi. Location allow karein.", 5000); else toast("Duty start nahi hui: " + e, 5000); renderDriver(); };
+
+function renderDriver() {
+  if ($("#v-driver").classList.contains("hidden")) return;
+  const st = JSON.parse(A.status());
+  const on = st.onDuty;
+  $("#d-off").classList.toggle("hidden", on);
+  $("#d-on").classList.toggle("hidden", !on);
+  if (on) {
+    $("#d-since").textContent = "Start " + hm(st.startedAt) + (st.place ? "  ·  📍 " + st.place : "");
+    $("#d-last").textContent = st.status && !/^Duty/.test(st.status) ? st.status : "";
+  }
+  $("#d-wait").textContent = st.waiting > 6 || (st.photos && !on) ? "Net nahi hai. Updates / photo net aane par apne aap chale jayenge." : "";
+  const m = st.msg;
+  const mh = m && m.x ? '<div class="msgbox"><b>✉ ' + esc(m.f || "Admin") + '</b> <span class="muted">' + hm(m.t) + '</span><div class="tx">' + esc(m.x) + '</div><button class="btn" data-ack="1" style="margin-top:6px">OK, dekh liya</button></div>' : "";
+  if ($("#d-msg").dataset.id !== (m ? m.id : "")) { $("#d-msg").dataset.id = m ? m.id : ""; $("#d-msg").innerHTML = mh; }
+  // Only one thing to fix is shown at a time, the most important first.
+  const mk = (st.maker || "").toLowerCase();
+  let c = null;
+  if (!st.location) c = ["", "Location permission nahi hai", "Allow", "openAppSettings"];
+  else if (!st.gps) c = ["", "Phone ka Location (GPS) band hai", "Chalu karo", "openLocationSettings"];
+  else if (!st.battery) c = ["", "Battery saver app ko band kar sakta hai", "Theek karo", "openBattery"];
+  else if (!st.notif) c = ["", "Notification allow karein", "Allow", "askNotif"];
+  else if (!st.canInstall) c = ["tip", "App ko apne aap update hone dein", "Allow", "askInstall"];
+  else if (st.apkAvail > st.apkVer && !on) c = ["tip", "App ka naya version aaya hai", "Update karo", "updateNow"];
+  else if (/xiaomi|redmi|poco|vivo|oppo|realme|oneplus|huawei|honor|iqoo|tecno|infinix/.test(mk) && !localStorage.autostartOk)
+    c = ["tip", "App info mein Autostart ON karein, warna phone app band kar dega", "Kholo", "openAppSettings", "autostartOk"];
+  else if (!st.bg && !localStorage.bgSkip) c = ["tip", 'Location mein "Allow all the time" chunein', "Karo", "askBackground", "bgSkip"];
+  else if (on && st.fixT && Date.now() - st.fixT > 5 * 60000) c = ["", "Location nahi mil rahi. Phone ka Location on rakhein.", "", ""];
+  const h = c ? '<div class="check ' + c[0] + '"><span>' + esc(c[1]) + "</span>" + (c[2] ? '<button class="btn small" data-fix="' + c[3] + '">' + c[2] + "</button>" : "") + (c[4] ? '<button class="btn small sec" data-fix="' + c[4] + '">Ho gaya</button>' : "") + "</div>" : "";
+  if ($("#d-checks").dataset.h !== h) { $("#d-checks").dataset.h = h; $("#d-checks").innerHTML = h; }
+}
+$("#d-checks").onclick = e => {
+  const f = e.target.dataset && e.target.dataset.fix; if (!f) return;
+  if (f === "autostartOk" || f === "bgSkip") { localStorage[f] = "1"; renderDriver(); } else if (f === "updateNow") updateNow(); else A[f]();
+};
+$("#d-msg").onclick = async e => {
+  if (!e.target.dataset.ack) return;
+  $("#d-msg").innerHTML = ""; $("#d-msg").dataset.id = "";
+  try { await nat("ackMsg"); } catch (er) {}
+  renderDriver();
+};
+function dutySheet(end) {
+  const w = end ? "END" : "START";
+  const s = sheet("<h3>Duty " + (end ? "End" : "Start") + '</h3><button class="dutybtn ' + (end ? "off" : "on") + '" id="x-ph" style="font-size:19px;margin-top:0">📷 Meter ki photo + ' + w + "</button>" +
+    '<button class="btn sec" id="x-no" style="padding:16px;font-size:16px">Photo ke bina ' + w + "</button>");
+  s.querySelector("#x-ph").onclick = () => { closeSheet(); A.dutyPhoto(end ? "end" : "start"); };
+  s.querySelector("#x-no").onclick = () => { closeSheet(); if (end) A.endDuty(""); else A.startDuty(""); };
+}
+window.onPhotoError = m => { toast(m, 4000); renderDriver(); };
+$("#d-start").onclick = () => dutySheet(false);
+$("#d-end").onclick = () => dutySheet(true);
+$("#d-menu").onclick = () => {
+  const s = sheet("<h3>" + esc(S.name) + '</h3><p class="muted">Login ID: ' + esc(S.loginId) + "<br>Vehicle: " + esc(S.vehicle || "-") + "<br>App version " + esc(S.version) + " (" + esc(S.web) + ")" + '</p><button class="btn sec" id="x-bd">⚠️ Gaadi kharab hai - batao</button><button class="btn red" id="x-out">Logout</button>');
+  s.querySelector("#x-bd").onclick = () => pickSheet("breakdown");
+  s.querySelector("#x-out").onclick = async () => { if (await ask("Logout karein?\nDuty bhi band ho jayegi.", "Logout", true)) A.logout(); };
+};
+
+const ACT = {pickup: "Pickup", drop: "Drop", with: "Kiske saath", breakdown: "Gaadi problem"};
+function pickSheet(a) {
+  const bd = a === "breakdown";
+  const opts = bd ? ["Puncture", "Gaadi start nahi ho rahi", "Accident", "Service / Garage"] : (cfg.staff || []).filter(Boolean);
+  const s = sheet("<h3>" + ACT[a] + (bd ? "" : " - kaun?") + "</h3>" + opts.map(o => '<button class="pick">' + esc(o) + "</button>").join("") +
+    '<div class="row" style="margin-top:12px"><input id="x-note" placeholder="' + (bd ? "Aur kuch? Likho" : "Aur koi? Naam likho") + '"><button class="btn small" id="x-send" style="flex:none;padding:12px 18px">Bhejo</button></div>');
+  const send = async note => {
+    closeSheet();
+    try { const r = await nat("event", a, note); toast(r === "sent" ? "✓ " + ACT[a] + " - " + note : "Save hua, net aane par jayega"); }
+    catch (er) { toast("Save hua, net aane par jayega"); }
+    renderDriver();
+  };
+  s.querySelectorAll(".pick").forEach(c => c.onclick = () => send(c.textContent));
+  s.querySelector("#x-send").onclick = () => { const n = s.querySelector("#x-note").value.trim(); if (!n) { toast(bd ? "Kuch likho" : "Naam likho"); return; } send(n); };
+}
+$("#v-driver").addEventListener("click", e => { const b = e.target.closest("[data-a]"); if (b) pickSheet(b.dataset.a); });
+
+// ================================================================ ADMIN
+let users = {}, live = {}, msgs = {}, places = {}, config = {}, map, markers = {}, routeLayer, pmap, pmarker, pcircles = [], tab = "live";
+let adminGen = 0;
+const TITLES = {live: "Live", log: "Log", report: "Report", drivers: "Drivers", settings: "Settings"};
+const activeDrivers = () => Object.entries(users).filter(([, x]) => x.role === "driver" && x.active);
+function startAdmin() {
+  show("admin");
+  if (!map) {
+    map = L.map("map", {zoomControl: true}).setView([21.1458, 79.0882], 12);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "&copy; OpenStreetMap"}).addTo(map);
+  }
+  $("#lg-date").value = dayKey(Date.now());
+  $("#rp-month").value = dayKey(Date.now()).slice(0, 7);
+  const st = JSON.parse(A.status());
+  if (st.adminAlerts && !st.notif && !localStorage.askedNotif) { localStorage.askedNotif = "1"; A.askNotif(); }
+  const gen = ++adminGen;
+  // The role may have changed since this phone logged in (for example admin -> master).
+  nat("refreshMe").then(t => { const n = JSON.parse(t), changed = n.role !== S.role; S = n; if (changed) start(); })
+    .catch(e => { const m = e.message || ""; if (m === "DEACTIVATED" || m === "NOT_REGISTERED") { toast(msg(e), 5000); A.logout(); } });
+  loadBase().then(() => { if (gen === adminGen) every(loadLive, 30000); });
+  setTab("live");
+}
+async function loadBase() {
+  try {
+    const [u, p, c] = await Promise.all([api("GET", "users"), api("GET", "places"), api("GET", "config")]);
+    users = u || {}; places = p || {}; config = c || {};
+    const drv = Object.entries(users).filter(([, x]) => x.role === "driver");
+    const cur = $("#lg-drv").value;
+    $("#lg-drv").innerHTML = '<option value="">Sab</option>' + drv.map(([id, x]) => '<option value="' + id + '">' + esc(x.name) + (x.active ? "" : " (band)") + "</option>").join("");
+    $("#lg-drv").value = cur;
+  } catch (e) { toast(msg(e), 4000); if (/Permission|DEACTIVATED|NOT_LOGGED_IN/.test(e.message)) A.logout(); }
+}
+$("nav.tabs").onclick = e => { const b = e.target.closest("button"); if (b) setTab(b.dataset.t); };
+function setTab(t) {
+  tab = t;
+  $$("nav.tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  ["live", "log", "report", "drivers", "settings"].forEach(x => $("#t-" + x).classList.toggle("hidden", x !== t));
+  $("#a-title").firstChild.textContent = TITLES[t];
+  $("#a-sub").textContent = S.name;
+  backHandler = t === "live" ? null : () => setTab("live");
+  if (t === "live") { setTimeout(() => map.invalidateSize(), 50); loadLive(); }
+  if (t === "log") loadLog();
+  if (t === "report") loadReport();
+  if (t === "drivers") renderDrivers();
+  if (t === "settings") renderSettings();
+  window.scrollTo(0, 0);
+}
+$("#a-refresh").onclick = async () => { await loadBase(); setTab(tab); toast("Refresh ho gaya"); };
+
+function colorOf(x) {
+  if (!x || !x.d) return "x";
+  if (Date.now() - (x.s || 0) > 10 * 60000) return "o";
+  return "g";
+}
+const COL = {g: "#1E8E3E", o: "#C77700", r: "#C62828", x: "#8A9897"};
+const initials = n => String(n || "?").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
+
+let todayEvents = {}, todayDaily = {};
+async function loadLive() {
+  if (tab !== "live" || $("#v-admin").classList.contains("hidden")) return;
+  try {
+    const today = dayKey(Date.now());
+    const [l, ev, dl, m] = await Promise.all([api("GET", "live"), api("GET", "events/" + today), api("GET", "daily/" + today), api("GET", "msg")]);
+    live = l || {}; todayEvents = ev || {}; todayDaily = dl || {}; msgs = m || {};
+    renderLive();
+  } catch (e) { $("#a-live").innerHTML = '<div class="alert">' + esc(msg(e)) + "</div>"; }
+}
+function renderUpd() {
+  const st = JSON.parse(A.status());
+  let h = "";
+  if (!st.canInstall) h = '<div class="check tip"><span>App ko apne aap update hone dein (ek baar)</span><button class="btn small" data-upd="allow">Allow</button></div>';
+  else if (st.apkAvail > st.apkVer) h = '<div class="check tip"><span>App ka naya version tayyar hai</span><button class="btn small" data-upd="now">Update karo</button></div>';
+  if ($("#a-upd").dataset.h !== h) { $("#a-upd").dataset.h = h; $("#a-upd").innerHTML = h; }
+}
+$("#a-upd").onclick = e => { const u = e.target.dataset && e.target.dataset.upd; if (u === "allow") A.askInstall(); else if (u === "now") updateNow(); };
+function renderLive() {
+  renderUpd();
+  const daily = todayDaily;
+  const drivers = activeDrivers();
+  const now = Date.now(), today = dayKey(now);
+  const sunday = new Date(now + IST).getUTCDay() === 0;
+  // alerts
+  const al = [];
+  const evs = Object.values(todayEvents).sort((a, b) => b.t - a.t);
+  evs.filter(e => e.y === "breakdown" && now - e.t < 3 * 3600000).forEach(e => al.push(["", "⚠️ " + e.n + ": Gaadi problem" + (e.x ? " - " + e.x : "") + " (" + hm(e.t) + ")"]));
+  const rt = config.reportTime || "09:00";
+  const rtMs = Date.parse(today + "T" + rt + ":00+05:30");
+  const rpName = config.reportPlace && places[config.reportPlace] ? places[config.reportPlace].n : "";
+  drivers.forEach(([id, u]) => {
+    const x = live[id], m = msgs[id];
+    if (x && x.d && now - (x.s || 0) > 10 * 60000) al.push(["", u.name + " ka signal " + ago(x.s) + " se nahi aaya (phone/net band?)"]);
+    if (!sunday && now > rtMs + 10 * 60000 && !daily[id]) al.push(["w", u.name + " ne aaj abhi tak duty start nahi ki"]);
+    if (rpName && now > rtMs) {
+      const arr = evs.filter(e => e.u === id && e.y === "arrive" && e.pl === rpName).sort((a, b) => a.t - b.t)[0];
+      if (arr && arr.t > rtMs + 5 * 60000) al.push(["w", u.name + " " + rpName + " late pahuncha: " + hm(arr.t)]);
+    }
+    if (m && !m.a && dayKey(m.t) === today && now - m.t > 10 * 60000) al.push(["w", u.name + " ne message abhi tak nahi dekha (" + hm(m.t) + ")"]);
+  });
+  $("#a-alerts").innerHTML = al.map(a => '<div class="alert ' + a[0] + '">' + esc(a[1]) + "</div>").join("");
+  // markers + cards
+  const seen = {};
+  let html = "";
+  const bounds = [];
+  drivers.sort((a, b) => (live[b[0]] && live[b[0]].d ? 1 : 0) - (live[a[0]] && live[a[0]].d ? 1 : 0) || String(a[1].name).localeCompare(b[1].name)).forEach(([id, u]) => {
+    const x = live[id]; const c = colorOf(x);
+    const dk = daily[id] || {}, m = msgs[id];
+    if (x && x.la) {
+      seen[id] = 1; bounds.push([x.la, x.lo]);
+      const icon = L.divIcon({className: "mk", html: '<div style="background:' + COL[c] + '">' + initials(u.name) + "</div>", iconSize: [34, 34], iconAnchor: [17, 17]});
+      if (!markers[id]) { markers[id] = L.marker([x.la, x.lo], {icon}).addTo(map); markers[id].on("click", () => showRoute(id, dayKey(Date.now()))); }
+      else { markers[id].setLatLng([x.la, x.lo]); markers[id].setIcon(icon); }
+      markers[id].bindTooltip(esc(u.name) + (x.st ? "<br>" + esc(x.st) : ""), {direction: "top", offset: [0, -16]});
+    }
+    const state = !x ? "Abhi tak koi data nahi" : x.d ? (c === "g" ? "Duty ON" : "Duty ON - signal nahi") : "Duty OFF";
+    html += '<div class="drv" data-id="' + id + '"><span class="dot ' + c + '"></span><div class="b"><div class="n">' + esc(u.name) + (u.vehicle ? ' <span class="pill">' + esc(u.vehicle) + "</span>" : "") + "</div>" +
+      "<small>" + state + (x && x.pl ? " · 📍 " + esc(x.pl) : "") + (x && x.d && x.sp > 5 ? " · " + x.sp + " km/h" : "") + "</small>" +
+      (x && x.st ? "<small>" + esc(x.st) + (x.stt ? " (" + hm(x.stt) + ")" : "") + "</small>" : "") +
+      "<small>Last update " + (x ? ago(x.s) + " pehle" : "-") + (x && x.b >= 0 ? " · 🔋" + x.b + "%" : "") + (x && x.g === false ? " · GPS OFF" : "") + "</small>" +
+      "<small>Aaj " + (dk.km || 0) + " km" + (dk.f ? " · start " + hm(dk.f) : "") + "</small>" +
+      (m && dayKey(m.t) === today ? "<small>✉ " + esc(m.x) + " · " + (m.a ? "✓ dekha " + hm(m.a) : "abhi nahi dekha") + "</small>" : "") + "</div>" +
+      '<div class="bt"><button class="btn small sec" data-route="' + id + '">Route</button><button class="btn small sec" data-msg="' + id + '">Msg</button><button class="btn small sec" data-more="' + id + '">⋯</button></div></div>';
+  });
+  Object.keys(markers).forEach(id => { if (!seen[id]) { map.removeLayer(markers[id]); delete markers[id]; } });
+  if (!drivers.length) html = '<div class="card muted">Abhi koi driver nahi. Drivers tab se add karein.</div>';
+  $("#a-live").innerHTML = html;
+  if (bounds.length && !renderLive.fitted && !routeLayer) { renderLive.fitted = true; map.fitBounds(bounds, {padding: [40, 40], maxZoom: 15}); }
+}
+$("#a-live").onclick = e => {
+  const r = e.target.closest("[data-route]"); if (r) { showRoute(r.dataset.route, dayKey(Date.now())); return; }
+  const m = e.target.closest("[data-msg]"); if (m) { msgSheet(m.dataset.msg); return; }
+  const o = e.target.closest("[data-more]"); if (o) { moreSheet(o.dataset.more); return; }
+  const d = e.target.closest(".drv"); if (d && markers[d.dataset.id]) { map.setView(markers[d.dataset.id].getLatLng(), 16); window.scrollTo(0, 0); }
+};
+function msgSheet(id) {
+  const u = users[id], x = live[id];
+  const opts = ["Prozone aa jao", "Office aa jao", "NMC aa jao", "Mujhe call karo", "Abhi kahan ho? Update do"];
+  const s = sheet("<h3>" + esc(u.name) + " ko message</h3>" + (x && x.d ? "" : '<div class="alert w">Driver ki duty OFF hai. Message tab dikhega jab wo app kholega ya duty start karega.</div>') +
+    '<div class="chips">' + opts.map(o => '<button class="chip">' + esc(o) + "</button>").join("") + '</div><label>Message</label><input id="m-x" maxlength="200"><p class="muted">Duty ON ho to driver ke phone pe lagbhag 1 min mein notification aata hai.</p><button class="btn" id="m-go">Bhejo</button>');
+  s.querySelectorAll(".chip").forEach(c => c.onclick = () => { s.querySelector("#m-x").value = c.textContent; });
+  s.querySelector("#m-go").onclick = async () => {
+    const text = s.querySelector("#m-x").value.trim(); if (!text) { toast("Message likhein"); return; }
+    s.querySelector("#m-go").disabled = true;
+    const now = Date.now();
+    try {
+      await api("PUT", "msg/" + id, {id: "m" + now, t: now, f: S.name, x: text});
+      api("PUT", "events/" + dayKey(now) + "/" + now + "_" + S.uid.slice(0, 8), {u: S.uid, n: S.name, y: "msg", x: "→ " + u.name + ": " + text, t: now}).catch(() => {});
+      closeSheet(); toast("Message bhej diya"); loadLive();
+    } catch (er) { toast(msg(er)); s.querySelector("#m-go").disabled = false; }
+  };
+}
+function moreSheet(id) {
+  const u = users[id], x = live[id];
+  const s = sheet("<h3>" + esc(u.name) + '</h3><p class="muted">Login ID: ' + esc(u.loginId) + "<br>Mobile: " + esc(u.phone || "-") + "<br>Vehicle: " + esc(u.vehicle || "-") + (x && x.ver ? "<br>App version " + esc(x.ver) : "") + "</p>" +
+    (u.phone ? '<button class="btn" id="o-call">📞 Call karo</button>' : "") +
+    (x && x.la ? '<label>Driver ki abhi ki location ko jagah banao</label><div class="row"><input id="o-n" placeholder="Office"><input id="o-r" type="number" value="150" style="flex:.5"></div><button class="btn sec" id="o-pl">Jagah save karo</button>' : ""));
+  if (u.phone) s.querySelector("#o-call").onclick = () => A.call(u.phone);
+  const pl = s.querySelector("#o-pl");
+  if (pl) pl.onclick = async () => {
+    const n = s.querySelector("#o-n").value.trim(); if (!n) { toast("Jagah ka naam daalo"); return; }
+    if (now() - (x.t || 0) > 5 * 60000 && !(await ask("Ye location " + ago(x.t) + " purani hai. Phir bhi save karein?", "Save"))) return;
+    await savePlace(n, x.la, x.lo, s.querySelector("#o-r") ? s.querySelector("#o-r").value : 150);
+    closeSheet();
+  };
+}
+const now = () => Date.now();
+async function savePlace(n, la, lo, r) {
+  r = Math.max(50, Math.min(1000, parseInt(r, 10) || 150));
+  const id = n.toLowerCase().replace(/[^a-z0-9]/g, "") || ("p" + Date.now());
+  const p = {n, la: +(+la).toFixed(6), lo: +(+lo).toFixed(6), r};
+  try { await change("PUT", "places/" + id, p, "Jagah save: " + n); places[id] = p; toast(n + " save ho gaya. Drivers ke phone 30 min mein le lenge."); return true; }
+  catch (e) { toast(msg(e)); return false; }
+}
+$("#a-share").onclick = () => {
+  const lines = activeDrivers().sort((a, b) => String(a[1].name).localeCompare(b[1].name)).map(([id, u]) => {
+    const x = live[id]; let st;
+    if (!x || !x.d) st = "Duty OFF";
+    else {
+      const parts = [];
+      if (x.pl) parts.push("At " + x.pl);
+      if (x.st && !/^(Duty|At |Left )/.test(x.st) && Date.now() - (x.stt || 0) < 3 * 3600000) parts.push(x.st);
+      st = parts.join(", ") || "On duty";
+      if (Date.now() - (x.s || 0) > 10 * 60000) st += " (last update " + ago(x.s) + " pehle)";
+    }
+    return "• " + u.name + (u.vehicle ? " (" + u.vehicle + ")" : "") + ": " + st;
+  });
+  if (!lines.length) { toast("Koi driver nahi"); return; }
+  A.shareText("🚗 Vehicle status " + hm(Date.now()) + "\n" + lines.join("\n"));
+};
+async function showRoute(id, day) {
+  try {
+    const t = await api("GET", "track/" + id + "/" + day);
+    const pts = Object.values(t || {}).sort((a, b) => a.t - b.t);
+    if (routeLayer) map.removeLayer(routeLayer);
+    routeLayer = L.layerGroup().addTo(map);
+    const u = users[id] || {};
+    $("#a-routebar").classList.remove("hidden");
+    if (!pts.length) { $("#a-routetxt").textContent = (u.name || "") + " · " + day + ": route data nahi"; return; }
+    L.polyline(pts.map(p => [p.la, p.lo]), {color: "#0A6C74", weight: 4, opacity: .85}).addTo(routeLayer);
+    L.circleMarker([pts[0].la, pts[0].lo], {radius: 7, color: "#1E8E3E", fillOpacity: 1}).bindTooltip("Start " + hm(pts[0].t)).addTo(routeLayer);
+    L.circleMarker([pts[pts.length - 1].la, pts[pts.length - 1].lo], {radius: 7, color: "#C62828", fillOpacity: 1}).bindTooltip("Last " + hm(pts[pts.length - 1].t)).addTo(routeLayer);
+    const ev = day === dayKey(Date.now()) ? todayEvents : (await api("GET", "events/" + day)) || {};
+    Object.values(ev).filter(e => e.u === id && e.la && ["pickup", "drop", "with", "breakdown", "note"].includes(e.y)).forEach(e =>
+      L.circleMarker([e.la, e.lo], {radius: 6, color: "#C77700", fillOpacity: .9}).bindTooltip(hm(e.t) + " " + label(e)).addTo(routeLayer));
+    map.fitBounds(L.polyline(pts.map(p => [p.la, p.lo])).getBounds(), {padding: [30, 30]});
+    $("#a-routetxt").textContent = (u.name || "") + " · " + day + " · " + hm(pts[0].t) + " se " + hm(pts[pts.length - 1].t);
+    window.scrollTo(0, 0);
+  } catch (e) { toast(msg(e)); }
+}
+$("#a-routeclear").onclick = () => { if (routeLayer) map.removeLayer(routeLayer); routeLayer = null; $("#a-routebar").classList.add("hidden"); };
+
+// ---------------------------------------------------------------- log
+const LBL = {duty_start: "Duty start", duty_end: "Duty end", duty_auto_end: "Duty auto end (raat)", pickup: "Pickup", drop: "Drop", with: "With", breakdown: "⚠️ Gaadi problem", note: "Update", arrive: "Pahuncha", leave: "Nikla", msg: "✉ Message", msg_ok: "✓ Message dekha"};
+const label = e => (LBL[e.y] || e.y) + (e.pl ? " " + e.pl : "") + (e.x ? " - " + e.x : "") + (e.od ? " (odometer " + e.od + ")" : "");
+let logPhotos = {}, logOdo = {}, photoMarker = null;
+async function loadLog() {
+  const day = $("#lg-date").value || dayKey(Date.now()), f = $("#lg-drv").value;
+  $("#lg-list").innerHTML = '<div class="muted">Load ho raha hai...</div>';
+  try {
+    const [ev, ph, od] = await Promise.all([api("GET", "events/" + day), api("GET", "photos/" + day), api("GET", "odo/" + day)]);
+    logPhotos = ph || {}; logOdo = od || {};
+    const list = Object.values(ev || {}).concat(Object.entries(logPhotos).map(([id, p]) => Object.assign({y: "photo", id}, p)))
+      .filter(e => !f || e.u === f).sort((a, b) => a.t - b.t);
+    $("#lg-list").innerHTML = list.length ? list.map(e => '<div class="item"><span class="t">' + hm(e.t) + '</span><span class="b"><b>' + esc(e.n) + "</b> " +
+      (e.y === "photo" ? "📷 Meter photo (" + (e.k === "end" ? "Duty end" : "Duty start") + ")" : esc(label(e))) + (e.v ? "<small>" + esc(e.v) + "</small>" : "") + "</span>" +
+      (e.y === "photo" ? '<button class="btn small sec" data-ph="' + esc(e.id) + '">Dekho</button>' : "") + "</div>").join("") : '<div class="muted">Is din koi entry nahi</div>';
+  } catch (e) { $("#lg-list").innerHTML = '<div class="err">' + esc(msg(e)) + "</div>"; }
+}
+function nearPlace(la, lo) {
+  let best = "";
+  Object.values(places).forEach(p => { const d = L.latLng(la, lo).distanceTo(L.latLng(p.la, p.lo)); if (d <= (p.r || 150) + 60) best = p.n; });
+  return best;
+}
+$("#lg-list").onclick = async e => {
+  const b = e.target.closest("[data-ph]"); if (!b) return;
+  const id = b.dataset.ph, p = logPhotos[id], day = $("#lg-date").value || dayKey(Date.now());
+  if (!p) return;
+  const end = p.k === "end", cur = (logOdo[p.u] || {})[end ? "e" : "s"] || "";
+  const pl = p.la ? nearPlace(p.la, p.lo) : "";
+  const s = sheet("<h3>📷 " + esc(p.n) + " · " + (end ? "Duty end" : "Duty start") + " · " + hm(p.t) + '</h3><div id="ph-img" class="muted">Photo load ho rahi hai...</div>' +
+    '<p style="margin:10px 0 0">' + (p.la ? "📍 " + (pl ? "<b>" + esc(pl) + "</b> · " : "") + p.la.toFixed(5) + ", " + p.lo.toFixed(5) + (p.ac ? " (±" + p.ac + " m)" : "") : "📍 Location nahi mili") + "</p>" +
+    (p.la ? '<button class="btn sec" id="ph-map" style="margin-top:8px">Map pe dekho</button>' : "") +
+    '<label>Meter reading (km) - photo dekh kar bharein, report mein aayegi</label><div class="row"><input id="ph-r" type="number" inputmode="numeric" value="' + esc(cur) + '"><button class="btn small" id="ph-s" style="flex:none;padding:12px 18px">Save</button></div>');
+  if (p.la) s.querySelector("#ph-map").onclick = () => {
+    closeSheet(); setTab("live");
+    if (photoMarker) map.removeLayer(photoMarker);
+    photoMarker = L.circleMarker([p.la, p.lo], {radius: 9, color: "#C62828", fillOpacity: .9}).bindTooltip("📷 " + p.n + " " + hm(p.t), {permanent: true}).addTo(map);
+    setTimeout(() => map.setView([p.la, p.lo], 17), 120);
+  };
+  s.querySelector("#ph-s").onclick = async () => {
+    const n = parseInt(s.querySelector("#ph-r").value, 10);
+    if (!(n > 0)) { toast("Reading likhein"); return; }
+    try { const up = {}; up[end ? "e" : "s"] = n; await change("PATCH", "odo/" + day + "/" + p.u, up, "Meter reading " + (end ? "end" : "start") + ": " + p.n + " " + day.slice(8) + "-" + day.slice(5, 7) + " = " + n); logOdo[p.u] = Object.assign(logOdo[p.u] || {}, up); toast("Reading save ho gayi"); }
+    catch (er) { toast(msg(er)); }
+  };
+  try {
+    const img = await api("GET", "photoimg/" + day + "/" + id);
+    const box = s.querySelector("#ph-img");
+    if (img && /^[A-Za-z0-9+\/=]+$/.test(img)) box.innerHTML = '<img alt="Meter photo" src="data:image/jpeg;base64,' + img + '" style="width:100%;border-radius:10px;display:block">';
+    else box.textContent = "Photo nahi mili";
+  } catch (er) { s.querySelector("#ph-img").textContent = msg(er); }
+};
+$("#lg-date").onchange = loadLog; $("#lg-drv").onchange = loadLog;
+$("#lg-route").onclick = () => { const id = $("#lg-drv").value; if (!id) { toast("Pehle driver chuno"); return; } const d = $("#lg-date").value; setTab("live"); showRoute(id, d); };
+
+// ---------------------------------------------------------------- report
+let reportRows = [];
+async function loadReport() {
+  const m = $("#rp-month").value; if (!m) return;
+  $("#rp-out").innerHTML = '<div class="card muted">Load ho raha hai...</div>';
+  try {
+    const q = "orderBy=" + encodeURIComponent('"$key"') + "&startAt=" + encodeURIComponent('"' + m + '-01"') + "&endAt=" + encodeURIComponent('"' + m + '-31"');
+    const [d0, o0] = await Promise.all([api("GET", "daily", null, q), api("GET", "odo", null, q)]);
+    const d = d0 || {}, odo = o0 || {};
+    const by = {}; reportRows = [];
+    Object.keys(d).sort().forEach(day => Object.entries(d[day]).forEach(([uid, r0]) => {
+      const od = (odo[day] || {})[uid] || {};
+      const r = Object.assign({}, r0, {os: od.s || r0.os, oe: od.e || r0.oe});
+      const name = (users[uid] && users[uid].name) || r.n || uid;
+      const veh = (users[uid] && users[uid].vehicle) || r.v || "";
+      const key = name.toLowerCase();
+      const okm = r.os && r.oe && r.oe >= r.os ? r.oe - r.os : null;
+      (by[key] = by[key] || {name, veh, days: 0, km: 0, okm: 0, rows: []});
+      by[key].days++; by[key].km += r.km || 0; by[key].okm += okm || 0; by[key].rows.push([day, r, okm]);
+      reportRows.push([day, name, veh, hm(r.f), hm(r.l), (r.km || 0).toFixed(1), r.os || "", r.oe || "", okm == null ? "" : okm]);
+    }));
+    const ids = Object.keys(by).sort();
+    if (!ids.length) { $("#rp-out").innerHTML = '<div class="card muted">Is mahine ka data nahi</div>'; return; }
+    let h = '<div class="card"><h2>Summary ' + esc(m) + '</h2><div class="tw"><table><tr><th>Driver</th><th>Din</th><th>GPS km</th><th>Odo km</th></tr>' +
+      ids.map(id => "<tr><td>" + esc(by[id].name) + (by[id].veh ? "<br><span class='muted'>" + esc(by[id].veh) + "</span>" : "") + '</td><td class="n">' + by[id].days + '</td><td class="n">' + by[id].km.toFixed(1) + '</td><td class="n">' + (by[id].okm || "-") + "</td></tr>").join("") + "</table></div></div>";
+    ids.forEach(id => {
+      h += '<div class="card"><h2>' + esc(by[id].name) + '</h2><div class="tw"><table><tr><th>Date</th><th>Start</th><th>Last</th><th>GPS km</th><th>Odo</th><th>Odo km</th></tr>' +
+        by[id].rows.map(([day, r, okm]) => "<tr><td>" + day.slice(8) + "-" + day.slice(5, 7) + "</td><td>" + hm(r.f) + "</td><td>" + hm(r.l) + '</td><td class="n">' + (r.km || 0).toFixed(1) + '</td><td class="n">' + (r.os || "-") + " → " + (r.oe || "-") + '</td><td class="n">' + (okm == null ? "-" : okm) + "</td></tr>").join("") + "</table></div></div>";
+    });
+    $("#rp-out").innerHTML = h;
+  } catch (e) { $("#rp-out").innerHTML = '<div class="card err">' + esc(msg(e)) + "</div>"; }
+}
+$("#rp-month").onchange = loadReport;
+$("#rp-share").onclick = () => {
+  if (!reportRows.length) { toast("Is mahine ka data nahi"); return; }
+  const csv = [["Date", "Driver", "Vehicle", "Duty start", "Last update", "Km (GPS)", "Odometer start", "Odometer end", "Km (odometer)"]].concat(reportRows).map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(",")).join("\r\n");
+  A.shareCsv("Vehicle_km_" + $("#rp-month").value + ".csv", csv);
+};
+
+// ---------------------------------------------------------------- drivers and admins
+async function makeLogin(base) {
+  const pin = String(100000 + rnd(900000));
+  base = (String(base).toLowerCase().replace(/[^a-z]/g, "") || "user").slice(0, 10);
+  if (base.length < 3) base += "user";
+  for (let i = 0; i < 6; i++) {
+    const id = i === 0 ? base : base + (10 + rnd(90));
+    try { const uid = await nat("createLogin", id, pin); return {uid, id, pin}; }
+    catch (e) { if ((e.message || "").indexOf("EMAIL_EXISTS") === 0) continue; throw e; }
+  }
+  throw new Error("Login ID nahi bana, dobara try karein");
+}
+function showCreds(name, c, admin) {
+  const text = "Nag River Drivers app\nLogin ID: " + c.id + "\n" + (admin ? "Password (pehli baar): " : "PIN: ") + c.pin + "\n\n" +
+    (admin ? "Pehli baar login par apna naya password set karna hoga." : "App kholkar ye daalein. Subah DUTY START aur shaam ko DUTY END dabayein.");
+  const r = sheet("<h3>" + esc(name) + ' ka login ban gaya</h3><div class="cred">Login ID: <b>' + esc(c.id) + "</b><br>" + (admin ? "Password" : "PIN") + ": <b>" + esc(c.pin) + '</b></div><p class="muted">Ye abhi note kar lo ya bhej do. Baad mein dobara nahi dikhega.</p><button class="btn" id="c-sh">WhatsApp / Share</button><button class="btn sec" id="c-ok">Ho gaya</button>');
+  r.querySelector("#c-sh").onclick = () => A.shareText(text);
+  r.querySelector("#c-ok").onclick = closeSheet;
+}
+function renderDrivers() {
+  const d = Object.entries(users).filter(([, x]) => x.role === "driver").sort((a, b) => (b[1].active ? 1 : 0) - (a[1].active ? 1 : 0) || String(a[1].name).localeCompare(b[1].name));
+  $("#dr-list").innerHTML = d.length ? d.map(([id, x]) => '<div class="drv"><div class="b"><div class="n">' + esc(x.name) + ' <span class="pill ' + (x.active ? "g" : "r") + '">' + (x.active ? "Active" : "Band") + "</span></div>" +
+    "<small>Login ID: <b>" + esc(x.loginId) + "</b></small><small>Mobile: " + esc(x.phone || "-") + " · Vehicle: " + esc(x.vehicle || "-") + "</small></div>" +
+    '<div class="bt"><button class="btn small sec" data-edit="' + id + '">Edit</button><button class="btn small ' + (x.active ? "red" : "") + '" data-toggle="' + id + '">' + (x.active ? "Band karo" : "Chalu karo") + "</button></div></div>").join("")
+    : '<div class="card muted">Abhi koi driver nahi</div>';
+  const ad = Object.entries(users).filter(([, x]) => x.role === "admin" || x.role === "master").sort((a, b) => (a[1].role === "master" ? 0 : 1) - (b[1].role === "master" ? 0 : 1));
+  $("#ad-list").innerHTML = ad.map(([id, x]) => '<div class="item"><span class="b"><b>' + esc(x.name) + "</b> (" + esc(x.loginId) + ") " + (x.role === "master" ? '<span class="pill g">Master</span>' : "") + (x.active ? "" : '<span class="pill r">Band</span>') + (x.mustChange ? '<span class="pill o">abhi login nahi kiya</span>' : "") + "</span>" +
+    (id === S.uid ? '<span class="pill">Aap</span>' : isMaster() && x.role !== "master" ? '<button class="btn small sec" data-toggle="' + id + '">' + (x.active ? "Band karo" : "Chalu karo") + "</button>" : "") + "</div>").join("");
+  $("#ad-add").classList.toggle("hidden", !isMaster());
+}
+$("#t-drivers").onclick = async e => {
+  const t = e.target.closest("[data-toggle]"), ed = e.target.closest("[data-edit]");
+  if (t) {
+    const id = t.dataset.toggle, x = users[id];
+    if (!(await ask((x.active ? "Band karein: " : "Chalu karein: ") + x.name + "?" + (x.active ? "\nIs login se app chalna band ho jayega." : ""), x.active ? "Band karo" : "Chalu karo", x.active))) return;
+    try { await change("PATCH", "users/" + id, {active: !x.active}, (x.active ? "Band kiya: " : "Chalu kiya: ") + x.name); x.active = !x.active; renderDrivers(); loadBase(); toast("Ho gaya"); } catch (er) { toast(msg(er)); }
+  }
+  if (ed) editDriver(ed.dataset.edit);
+};
+function editDriver(id) {
+  const x = users[id];
+  const s = sheet("<h3>" + esc(x.name) + '</h3><label>Naam</label><input id="e-n" value="' + esc(x.name) + '"><label>Mobile</label><input id="e-p" type="tel" value="' + esc(x.phone || "") + '"><label>Vehicle no.</label><input id="e-v" autocapitalize="characters" value="' + esc(x.vehicle || "") + '"><button class="btn" id="e-s">Save</button>' +
+    (x.active ? '<button class="btn sec" id="e-pin">PIN bhool gaya? Naya Login/PIN banao</button>' : ""));
+  s.querySelector("#e-s").onclick = async () => {
+    const up = {name: s.querySelector("#e-n").value.trim() || x.name, phone: s.querySelector("#e-p").value.trim(), vehicle: s.querySelector("#e-v").value.trim().toUpperCase()};
+    try { await change("PATCH", "users/" + id, up, "Driver edit: " + x.name); Object.assign(x, up); closeSheet(); renderDrivers(); toast("Save ho gaya. Driver ka app agli baar khulne par naya naam/vehicle lega."); } catch (er) { toast(msg(er)); }
+  };
+  const pb = s.querySelector("#e-pin");
+  if (pb) pb.onclick = async () => {
+    if (!(await ask(x.name + " ka naya Login ID aur PIN banayein?\nPurana login band ho jayega.", "Naya banao"))) return;
+    try {
+      const c = await makeLogin(x.name.split(/\s+/)[0]);
+      const rec = {name: x.name, phone: x.phone || "", vehicle: x.vehicle || "", role: "driver", active: true, loginId: c.id, created: Date.now(), createdBy: S.name};
+      await change("PUT", "users/" + c.uid, rec, "Naya login banaya: " + x.name);
+      await change("PATCH", "users/" + id, {active: false}, "Purana login band kiya: " + x.name);
+      users[c.uid] = rec; x.active = false; renderDrivers(); loadBase();
+      showCreds(x.name, c, false);
+    } catch (er) { toast(msg(er), 4000); }
+  };
+}
+$("#dr-add").onclick = () => {
+  const s = sheet('<h3>Naya driver</h3><label>Naam</label><input id="n-n" placeholder="Akshay"><label>Mobile</label><input id="n-p" type="tel"><label>Vehicle no.</label><input id="n-v" placeholder="MH31AB1234" autocapitalize="characters"><button class="btn" id="n-s">Login banao</button><div class="err" id="n-e"></div>');
+  s.querySelector("#n-s").onclick = async () => {
+    const name = s.querySelector("#n-n").value.trim(), phone = s.querySelector("#n-p").value.trim(), veh = s.querySelector("#n-v").value.trim().toUpperCase();
+    if (!name) { s.querySelector("#n-e").textContent = "Naam daalein"; return; }
+    s.querySelector("#n-s").disabled = true;
+    try {
+      const c = await makeLogin(name.split(/\s+/)[0]);
+      const rec = {name, phone, vehicle: veh, role: "driver", active: true, loginId: c.id, created: Date.now(), createdBy: S.name};
+      await change("PUT", "users/" + c.uid, rec, "Naya driver: " + name);
+      users[c.uid] = rec; renderDrivers(); loadBase();
+      showCreds(name, c, false);
+    } catch (e) { s.querySelector("#n-e").textContent = msg(e); s.querySelector("#n-s").disabled = false; }
+  };
+};
+$("#ad-add").onclick = () => {
+  const s = sheet('<h3>Naya admin</h3><p class="muted">Admin sab drivers ki location dekh sakta hai aur drivers add/band kar sakta hai.</p><label>Naam</label><input id="n-n"><button class="btn" id="n-s">Login banao</button><div class="err" id="n-e"></div>');
+  s.querySelector("#n-s").onclick = async () => {
+    const name = s.querySelector("#n-n").value.trim();
+    if (!name) { s.querySelector("#n-e").textContent = "Naam daalein"; return; }
+    s.querySelector("#n-s").disabled = true;
+    try {
+      const c = await makeLogin(name.split(/\s+/)[0]);
+      const rec = {name, role: "admin", active: true, loginId: c.id, mustChange: true, created: Date.now(), createdBy: S.name};
+      await change("PUT", "users/" + c.uid, rec, "Naya admin: " + name);
+      users[c.uid] = rec; renderDrivers();
+      showCreds(name, c, true);
+    } catch (e) { s.querySelector("#n-e").textContent = msg(e); s.querySelector("#n-s").disabled = false; }
+  };
+};
+
+// ---------------------------------------------------------------- settings
+let pickLL = null;
+function renderSettings() {
+  if (!pmap) {
+    pmap = L.map("pmap").setView([21.1458, 79.0882], 12);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "&copy; OpenStreetMap"}).addTo(pmap);
+    pmap.on("click", e => { pickLL = e.latlng; if (pmarker) pmarker.setLatLng(e.latlng); else pmarker = L.marker(e.latlng, {icon: L.divIcon({className: "mk", html: '<div style="background:#C62828">+</div>', iconSize: [34, 34], iconAnchor: [17, 17]})}).addTo(pmap); });
+  }
+  setTimeout(() => pmap.invalidateSize(), 60);
+  pcircles.forEach(c => pmap.removeLayer(c)); pcircles = [];
+  const ps = Object.entries(places);
+  ps.forEach(([, p]) => pcircles.push(L.circle([p.la, p.lo], {radius: p.r || 150, color: "#0A6C74"}).bindTooltip(esc(p.n), {permanent: true}).addTo(pmap)));
+  if (ps.length && !renderSettings.fitted) { renderSettings.fitted = true; setTimeout(() => pmap.fitBounds(L.featureGroup(pcircles).getBounds(), {padding: [30, 30], maxZoom: 15}), 100); }
+  $("#pl-list").innerHTML = ps.length ? ps.map(([id, p]) => '<div class="item"><span class="b"><b>' + esc(p.n) + "</b><small>" + (p.r || 150) + " m · " + p.la.toFixed(5) + ", " + p.lo.toFixed(5) + '</small></span><button class="btn small sec" data-pgo="' + id + '">Dekho</button><button class="btn small sec" data-pdel="' + id + '">Hatao</button></div>').join("") : '<div class="muted">Abhi koi jagah nahi</div>';
+  $("#cf-place").innerHTML = '<option value="">-</option>' + ps.map(([id, p]) => '<option value="' + id + '"' + (config.reportPlace === id ? " selected" : "") + ">" + esc(p.n) + "</option>").join("");
+  $("#cf-time").value = config.reportTime || "09:00";
+  $("#cf-end").value = String(config.autoEndHour || 22);
+  $("#cf-staff").value = (config.staff || []).join("\n");
+  $("#al-on").checked = !!JSON.parse(A.status()).adminAlerts;
+  $("#me-info").textContent = S.name + " · Login ID: " + S.loginId;
+  $("#me-ver").textContent = "App version " + S.version + " (screen " + S.web + ")";
+  const st = JSON.parse(A.status());
+  $("#up-info").textContent = "App v" + S.version + " · screen " + st.webVer + (st.apkAvail > st.apkVer ? " · naya version tayyar hai" : "") + (st.canInstall ? " · apne aap update: ON" : " · apne aap update: permission baaki");
+  $("#up-allow").classList.toggle("hidden", !!st.canInstall);
+  loadHistory();
+}
+$("#up-check").onclick = updateNow;
+$("#up-allow").onclick = () => A.askInstall();
+let histItems = {};
+async function loadHistory() {
+  $("#hist-card").classList.toggle("hidden", !isMaster());
+  if (!isMaster()) return;
+  try {
+    const [h, v] = await Promise.all([api("GET", "audit", null, "orderBy=" + encodeURIComponent('"$key"') + "&limitToLast=60"), api("GET", "ver")]);
+    histItems = h || {};
+    const ids = Object.keys(histItems).sort().reverse();
+    $("#hist-list").innerHTML = ids.length ? ids.map(id => { const e = histItems[id]; return '<div class="item"><span class="t" style="min-width:78px">' + dm(e.t) + '</span><span class="b"><b>' + esc(e.n) + "</b> " + esc(e.x) + (e.u ? ' <span class="pill g">wapas kiya</span>' : "") + "</span>" +
+      (e.u ? "" : '<button class="btn small sec" data-undo="' + esc(id) + '">Wapas karo</button>') + "</div>"; }).join("") : '<div class="muted">Abhi koi badlav nahi</div>';
+    const vs = Object.values(v || {}).sort((a, b) => String(a.n).localeCompare(b.n));
+    $("#ver-list").innerHTML = vs.length ? vs.map(x => '<div class="item"><span class="b"><b>' + esc(x.n) + "</b> " + '<span class="pill">' + esc(x.r || "") + "</span><small>v" + esc(x.a) + " · screen " + esc(x.w) + " · " + ago(x.t) + " pehle khola</small></span></div>").join("") : '<div class="muted">Abhi kisi ne naya version nahi khola</div>';
+  } catch (e) { $("#hist-list").innerHTML = '<div class="err">' + esc(msg(e)) + "</div>"; }
+}
+$("#hist-list").onclick = async e => {
+  const b = e.target.closest("[data-undo]"); if (!b) return;
+  const id = b.dataset.undo, x = histItems[id]; if (!x) return;
+  if (!(await ask("Ye badlav wapas karein?\n" + x.n + ": " + x.x, "Wapas karo"))) return;
+  try {
+    if (x.b) await api("PUT", x.p, JSON.parse(x.b)); else await api("DELETE", x.p);
+    await api("PATCH", "audit/" + id, {u: true});
+    toast("Wapas ho gaya ✓"); await loadBase(); renderSettings();
+  } catch (er) { toast(msg(er), 4000); }
+};
+$("#pl-save").onclick = async () => {
+  const n = $("#pl-name").value.trim();
+  if (!pickLL) { toast("Pehle map pe jagah tap karo"); return; }
+  if (!n) { toast("Jagah ka naam daalo"); return; }
+  if (await savePlace(n, pickLL.lat, pickLL.lng, $("#pl-r").value)) { $("#pl-name").value = ""; renderSettings(); }
+};
+$("#pl-list").onclick = async e => {
+  const g = e.target.closest("[data-pgo]"); if (g) { const p = places[g.dataset.pgo]; pmap.setView([p.la, p.lo], 16); $("#pmap").scrollIntoView({block: "center"}); return; }
+  const b = e.target.closest("[data-pdel]"); if (!b) return;
+  if (!(await ask("Ye jagah hatayein: " + places[b.dataset.pdel].n + "?", "Hatao", true))) return;
+  try { await change("DELETE", "places/" + b.dataset.pdel, null, "Jagah hatayi: " + places[b.dataset.pdel].n); delete places[b.dataset.pdel]; renderSettings(); } catch (er) { toast(msg(er)); }
+};
+$("#cf-save").onclick = async () => {
+  const c = {reportTime: $("#cf-time").value || "09:00", reportPlace: $("#cf-place").value, autoEndHour: parseInt($("#cf-end").value, 10),
+    staff: $("#cf-staff").value.split(/\n|,/).map(s => s.trim()).filter(Boolean)};
+  try { await change("PUT", "config", c, "Settings / staff list badli"); config = c; toast("Settings save ho gayi"); } catch (e) { toast(msg(e)); }
+};
+$("#al-on").onchange = () => { const on = $("#al-on").checked; A.setAdminAlerts(on); if (on) A.askNotif(); toast(on ? "Alerts ON" : "Alerts OFF"); };
+$("#me-pwgo").onclick = async () => {
+  const pw = $("#me-pw").value; if (pw.length < 6) { toast("Password kam se kam 6 akshar"); return; }
+  try { await nat("changePassword", pw); $("#me-pw").value = ""; toast("Password badal gaya"); } catch (e) { toast(msg(e), 4000); }
+};
+$("#me-out").onclick = async () => { if (await ask("Logout karein?", "Logout", true)) A.logout(); };
+
+start();
+</script>
+</body>
+</html>
