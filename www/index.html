@@ -774,8 +774,8 @@ async function makeLogin(base) {
   throw new Error("Login ID nahi bana, dobara try karein");
 }
 function showCreds(name, c, admin) {
-  const text = "Nag River Drivers app\nLogin ID: " + c.id + "\n" + (admin ? "Password (pehli baar): " : "PIN: ") + c.pin + "\n\n" +
-    (admin ? "Pehli baar login par apna naya password set karna hoga." : "App kholkar ye daalein. Subah DUTY START aur shaam ko DUTY END dabayein.");
+  const text = "Nag River Drivers app\nLogin ID: " + c.id + "\n" + (admin ? "Password: " : "PIN: ") + c.pin + "\n\n" +
+    (admin ? "App kholkar ye Login ID aur Password daalein." : "App kholkar ye daalein. Subah DUTY START aur shaam ko DUTY END dabayein.");
   const r = sheet("<h3>" + esc(name) + ' ka login ban gaya</h3><div class="cred">Login ID: <b>' + esc(c.id) + "</b><br>" + (admin ? "Password" : "PIN") + ": <b>" + esc(c.pin) + '</b></div><p class="muted">Ye abhi note kar lo ya bhej do. Baad mein dobara nahi dikhega.</p><button class="btn" id="c-sh">WhatsApp / Share</button><button class="btn sec" id="c-ok">Ho gaya</button>');
   r.querySelector("#c-sh").onclick = () => A.shareText(text);
   r.querySelector("#c-ok").onclick = closeSheet;
@@ -844,7 +844,7 @@ $("#ad-add").onclick = () => {
     s.querySelector("#n-s").disabled = true;
     try {
       const c = await makeLogin(name.split(/\s+/)[0]);
-      const rec = {name, role: "admin", active: true, loginId: c.id, mustChange: true, created: Date.now(), createdBy: S.name};
+      const rec = {name, role: "admin", active: true, loginId: c.id, created: Date.now(), createdBy: S.name};
       await change("PUT", "users/" + c.uid, rec, "Naya admin: " + name);
       users[c.uid] = rec; renderDrivers();
       showCreds(name, c, true);
