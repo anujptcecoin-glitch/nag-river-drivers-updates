@@ -141,6 +141,8 @@ nav.tabs .tb{position:absolute;top:3px;right:14%;min-width:18px;padding:0 5px;bo
 <section id="v-driver" class="hidden">
   <header><h1 id="d-name">Driver<small id="d-veh"></small></h1><button id="d-menu">Menu</button></header>
   <main>
+    <div id="d-setup" class="hidden"></div>
+    <div id="d-main">
     <div id="d-msg"></div>
     <div id="d-checks"></div>
     <div id="d-off" class="card duty">
@@ -160,6 +162,7 @@ nav.tabs .tb{position:absolute;top:3px;right:14%;min-width:18px;padding:0 5px;bo
     </div>
     <button class="bigact" id="d-chat" style="margin-top:14px"><i>💬</i><span>MESSAGES<span id="d-chatn"></span><small>Arshi / Diksha madam se baat karo</small></span></button>
     <div class="muted" id="d-wait" style="text-align:center;margin-top:10px"></div>
+    </div>
   </main>
 </section>
 
@@ -222,6 +225,8 @@ nav.tabs .tb{position:absolute;top:3px;right:14%;min-width:18px;padding:0 5px;bo
         <select id="cf-end"><option>20</option><option>21</option><option selected>22</option><option>23</option></select>
         <label>Staff naam (driver ki Pickup / Drop / Kiske saath list, har line pe ek)</label>
         <textarea id="cf-staff" placeholder="Abu sir&#10;Sabir sir&#10;Khushal sir"></textarea>
+        <label>Driver "Call karo" button (Messages mein) - naam aur mobile</label>
+        <div class="row"><input id="cf-cname" placeholder="Arshi madam"><input id="cf-cphone" type="tel" placeholder="98xxxxxxxx"></div>
         <button class="btn" id="cf-save">Settings save karo</button>
       </div>
       <div class="card">
@@ -378,7 +383,30 @@ function stopTimers() { timers.forEach(clearInterval); timers = []; }
 const QS = "orderBy=%22%24key%22&limitToLast=60";
 async function loadChat(did) {
   const r = await api("GET", "chat/" + did, null, QS);
-  return Object.values(r || {}).filter(m => m && m.t).sort((a, b) => a.t - b.t).slice(-60);
+  const list = Object.values(r || {}).filter(m => m && m.t).sort((a, b) => a.t - b.t).slice(-60);
+  if (S.role === "driver") { try { localStorage.chatCache = JSON.stringify(list); } catch (e) {} }
+  return list;
+}
+// Driver messages not yet on the server: shown with ⏳ and sent when there is net.
+const pend = () => { try { return JSON.parse(localStorage.chatPend || "[]"); } catch (e) { return []; } };
+const setPend = a => { localStorage.chatPend = JSON.stringify(a); };
+function withPending(list) {
+  const have = {}; list.forEach(m => { if (m.d) have[m.t] = 1; });
+  const left = pend().filter(m => !have[m.t]);
+  if (left.length !== pend().length) setPend(left);
+  return list.concat(left.map(m => Object.assign({u: S.uid, n: S.name, d: 1, q: 1}, m))).sort((a, b) => a.t - b.t);
+}
+/** Older app (no chatSend in the phone): this screen sends the saved messages itself when it can. */
+async function flushPend() {
+  if (A.chatSend) { try { await nat("flush"); } catch (e) {} return; }
+  for (const m of pend().filter(z => z.js)) {
+    const k = m.t + "_" + S.uid.slice(0, 8);
+    try {
+      await api("PUT", "chat/" + S.uid + "/" + k, {t: m.t, u: S.uid, n: S.name, x: m.x, d: 1});
+      api("PUT", "events/" + dayKey(m.t) + "/" + k, {u: S.uid, n: S.name, y: "chat", x: m.x, t: m.t}).catch(() => {});
+      setPend(pend().filter(z => z.t !== m.t));
+    } catch (e) { if (e && e.message === "NO_INTERNET") return; setPend(pend().filter(z => z.t !== m.t)); }
+  }
 }
 const seenKey = did => "cs_" + did;
 const seenT = did => +(localStorage[seenKey(did)] || 0);
@@ -394,10 +422,23 @@ function chatHtml(list, asDriver, ackT) {
     last = day;
     const who = out ? (asDriver || m.u === S.uid ? "" : esc(m.n)) : esc(m.n || (m.d ? "Driver" : "Office"));
     const tick = !asDriver && !m.d && m.t === lastOffice ? (ackT && ackT >= m.t ? " · ✓ dekha" : " · abhi nahi dekha") : "";
-    return dh + '<div class="bub' + (out ? " out" : "") + '">' + (who ? "<b>" + who + "</b>" : "") + esc(m.x) + "<small>" + hm(m.t) + tick + "</small></div>";
+    const q = m.q ? " · ⏳ net aane par jayega" : asDriver && m.d ? " · ✓" : "";
+    return dh + '<div class="bub' + (out ? " out" : "") + '">' + (who ? "<b>" + who + "</b>" : "") + esc(m.x) + "<small>" + hm(m.t) + tick + q + "</small></div>";
   }).join("");
 }
 async function sendChat(did, text, fromDriver) {
+  if (fromDriver) {
+    if (A.chatSend) {
+      const r = JSON.parse(await nat("chatSend", text));
+      if (!r.sent) setPend(pend().concat([{t: r.t, x: text}]));
+      return {t: r.t, u: S.uid, n: S.name, x: text, d: 1, q: r.sent ? 0 : 1};
+    }
+    const t0 = Date.now();
+    setPend(pend().concat([{t: t0, x: text, js: 1}]));
+    await flushPend();
+    const q = pend().some(z => z.t === t0) ? 1 : 0;
+    return {t: t0, u: S.uid, n: S.name, x: text, d: 1, q};
+  }
   const t = Date.now(), k = t + "_" + S.uid.slice(0, 8);
   const e = {t, u: S.uid, n: S.name, x: text};
   if (fromDriver) e.d = 1;
@@ -418,19 +459,29 @@ function chatSheet(did, asDriver) {
     : ["Prozone aa jao", "Office aa jao", "NMC aa jao", "Mujhe call karo", "Abhi kahan ho? Update do"];
   const s = sheet("<h3>💬 " + esc(asDriver ? "Messages (Arshi / Diksha madam)" : u.name + " - messages") + "</h3>" +
     (!asDriver && !(x && x.d) ? '<div class="alert w">Duty OFF hai. Driver ko notification thodi der mein ya app kholne par milega.</div>' : "") +
+    (asDriver && cfg.callPhone ? '<button class="btn" id="c-call" style="margin:0 0 10px;padding:14px;font-size:17px;background:var(--ok)">📞 ' + esc(cfg.callName || "Office") + " ko call karo</button>" : "") +
     '<div class="chatlist" id="c-list"><div class="muted">Load ho raha hai...</div></div>' +
     '<div class="chips">' + quick.map(o => '<button class="chip">' + esc(o) + "</button>").join("") + "</div>" +
     '<div class="row"><input id="c-x" maxlength="300" placeholder="Message likho"><button class="btn small" id="c-go" style="flex:none;padding:12px 18px">Bhejo</button></div>');
   let list = [], alive = true;
   const draw = () => { const el = s.querySelector("#c-list"); if (!el) return; el.innerHTML = chatHtml(list, asDriver, !asDriver && msgs[did] ? msgs[did].a : 0); el.scrollTop = el.scrollHeight; };
   const load = async () => {
+    if (asDriver) await flushPend();
     try {
       list = await loadChat(did);
+      if (asDriver) list = withPending(list);
       if (!asDriver) { try { msgs[did] = await api("GET", "msg/" + did) || msgs[did]; } catch (e) {} }
       if (!alive) return;
       const mx = list.length ? list[list.length - 1].t : 0; markSeen(did, mx);
       draw(); if (asDriver) driverBadge(); else chatBadges();
-    } catch (e) { const el = s.querySelector("#c-list"); if (el && !list.length) el.innerHTML = '<div class="err">' + esc(msg(e)) + "</div>"; }
+    } catch (e) {
+      if (asDriver) { // no net: show the saved copy
+        try { list = withPending(JSON.parse(localStorage.chatCache || "[]")); } catch (er) {}
+        if (alive) { draw(); const el = s.querySelector("#c-list"); if (el && e.message === "NO_INTERNET") el.insertAdjacentHTML("afterbegin", '<div class="alert w">Net nahi hai. Purane message dikh rahe hain. Aap message bhej sakte ho, net aane par apne aap chala jayega.</div>'); }
+        return;
+      }
+      const el = s.querySelector("#c-list"); if (el && !list.length) el.innerHTML = '<div class="err">' + esc(msg(e)) + "</div>";
+    }
   };
   const h = setInterval(load, 15000);
   s._onclose = () => { alive = false; clearInterval(h); if (asDriver) renderDriver(); else if (tab === "chat") renderChatList(); };
@@ -439,12 +490,14 @@ function chatSheet(did, asDriver) {
     const go = s.querySelector("#c-go"); go.disabled = true;
     try {
       const e = await sendChat(did, text, asDriver);
-      list.push(e); markSeen(did, e.t); s.querySelector("#c-x").value = ""; draw(); toast("✓ Bhej diya");
+      list.push(e); markSeen(did, e.t); s.querySelector("#c-x").value = ""; draw(); A.vibrate && A.vibrate();
+      toast(e.q ? "Net nahi hai. Message save hai, net aate hi apne aap jayega." : "✓ Bhej diya", e.q ? 4500 : 2600);
     } catch (er) { toast(er && er.message === "NO_INTERNET" ? "Net nahi hai. Message nahi gaya, net aane par dobara bhejo." : msg(er), 4500); }
     go.disabled = false;
   };
   s.querySelectorAll(".chip").forEach(c => c.onclick = () => asDriver ? send(c.textContent) : (s.querySelector("#c-x").value = c.textContent));
   s.querySelector("#c-go").onclick = () => send(s.querySelector("#c-x").value);
+  const cl = s.querySelector("#c-call"); if (cl) cl.onclick = () => A.call(String(cfg.callPhone).replace(/[^0-9+]/g, ""));
   s.querySelector("#c-x").onkeydown = e => { if (e.key === "Enter") send(s.querySelector("#c-x").value); };
   load();
   return s;
@@ -465,11 +518,13 @@ function startDriver() {
     .catch(e => { const m = e.message || ""; if (m === "DEACTIVATED" || m === "NOT_REGISTERED") { toast(msg(e), 5000); A.logout(); } });
   loadCfg();
   nat("checkMsg").then(renderDriver).catch(() => {});
+  every(() => { if (!localStorage.setupDone) renderDriver(); }, 1200);
   every(renderDriver, 4000);
   every(driverBadge, 60000);
 }
 let myChat = [];
 async function driverBadge() {
+  flushPend();
   try { myChat = await loadChat(S.uid); } catch (e) { return; }
   const n = myChat.filter(m => !m.d && m.t > seenT(S.uid)).length;
   const el = $("#d-chatn"); if (el) el.innerHTML = n ? '<span class="badge">' + n + " naya</span>" : "";
@@ -487,9 +542,49 @@ window.onNativeResume = () => {
 window.onDutyChanged = on => { renderDriver(); toast(on ? "Duty ON ✓" : "Duty band ho gayi"); };
 window.onDutyError = e => { if (e === "LOCATION_DENIED") toast("Location permission ke bina duty start nahi hogi. Location allow karein.", 5000); else toast("Duty start nahi hui: " + e, 5000); renderDriver(); };
 
+// One-time phone setup: a few big steps after the first login, then a clean screen.
+const CHINA = /xiaomi|redmi|poco|vivo|oppo|realme|oneplus|huawei|honor|iqoo|tecno|infinix/;
+function setupSteps(st) {
+  const mk = (st.maker || "").toLowerCase();
+  return [
+    {k: "loc", ok: st.location && st.bg, t: "Location", d: 'Gaadi kahan hai, ye office ko dikhane ke liye.<br>Button dabao. Settings khule to <b>Permissions → Location → "Allow all the time" (Hamesha)</b> chuno, phir wapas aao.', b: "Location allow karo", f: () => A.askBackground()},
+    {k: "notif", ok: st.notif, t: "Notification", d: "Office ka message aaye to phone pe dikhe, iske liye.", b: "Allow karo", f: () => A.askNotif()},
+    {k: "bat", ok: st.battery, t: "Battery", d: 'Phone app ko band na kare, iske liye.<br>Button dabao aur <b>"Allow"</b> chuno.', b: "Theek karo", f: () => A.openBattery()},
+    {k: "auto", ok: !CHINA.test(mk) || !!localStorage.autostartOk, manual: true, t: "Autostart", d: 'Settings khulegi. Wahan <b>Autostart</b> ON karo, phir wapas aakar "Ho gaya" dabao.', b: "Settings kholo", f: () => A.openAppSettings()},
+    {k: "inst", ok: st.canInstall, t: "App update", d: 'App apne aap naya version le sake, iske liye.<br>Button dabao aur <b>"Allow from this source"</b> ON karo, phir wapas aao.', b: "Allow karo", f: () => A.askInstall()}
+  ];
+}
+function renderSetup(st) {
+  const all = setupSteps(st), skip = JSON.parse(localStorage.setupSkip || "{}");
+  if (!renderSetup.total) renderSetup.total = all.filter(x => !x.ok).length;
+  const left = all.filter(x => !x.ok && !skip[x.k]);
+  if (!left.length) {
+    localStorage.setupDone = "1"; renderSetup.total = 0;
+    $("#d-setup").classList.add("hidden"); $("#d-main").classList.remove("hidden");
+    if (renderSetup.shown) { renderSetup.shown = false; toast("✓ Setup ho gaya", 3000); }
+    return false;
+  }
+  renderSetup.shown = true;
+  const x = left[0], n = Math.max(1, renderSetup.total - left.length + 1), tot = Math.max(renderSetup.total, n);
+  const h = '<div class="card duty" style="padding:22px 16px"><div class="muted" style="font-size:15px">Phone setup · ' + n + " / " + tot + '</div><div class="big" style="font-size:26px;margin:10px 0">' + x.t + '</div><p style="font-size:17px;line-height:1.5">' + x.d + '</p>' +
+    '<button class="dutybtn on" data-sgo="' + x.k + '" style="font-size:20px">' + x.b + "</button>" + (x.manual ? '<button class="btn" data-sdone="' + x.k + '" style="padding:15px;font-size:17px">Ho gaya</button>' : "") +
+    '<button class="btn sec" data-sskip="' + x.k + '" style="margin-top:18px">Baad mein</button></div>';
+  $("#d-main").classList.add("hidden"); $("#d-setup").classList.remove("hidden");
+  if ($("#d-setup").dataset.h !== h) { $("#d-setup").dataset.h = h; $("#d-setup").innerHTML = h; }
+  return true;
+}
+$("#d-setup").onclick = e => {
+  const t = e.target, st = JSON.parse(A.status()), steps = setupSteps(st);
+  if (t.dataset.sgo) { const x = steps.find(z => z.k === t.dataset.sgo); if (x) x.f(); }
+  if (t.dataset.sdone === "auto") localStorage.autostartOk = "1";
+  if (t.dataset.sskip) { const sk = JSON.parse(localStorage.setupSkip || "{}"); sk[t.dataset.sskip] = 1; localStorage.setupSkip = JSON.stringify(sk); }
+  renderDriver();
+};
+
 function renderDriver() {
   if ($("#v-driver").classList.contains("hidden")) return;
   const st = JSON.parse(A.status());
+  if (!localStorage.setupDone && renderSetup(st)) return;
   const on = st.onDuty;
   $("#d-off").classList.toggle("hidden", on);
   $("#d-on").classList.toggle("hidden", !on);
@@ -502,17 +597,10 @@ function renderDriver() {
   const mh = m && m.x ? '<div class="msgbox"><b>✉ ' + esc(m.f || "Admin") + '</b> <span class="muted">' + hm(m.t) + '</span><div class="tx">' + esc(m.x) + '</div><div class="row" style="margin-top:6px"><button class="btn" data-ack="1" style="margin-top:0">OK, dekh liya</button><button class="btn sec" data-reply="1" style="margin-top:0">💬 Jawab do</button></div></div>' : "";
   if ($("#d-msg").dataset.id !== (m ? m.id : "")) { $("#d-msg").dataset.id = m ? m.id : ""; $("#d-msg").innerHTML = mh; }
   // Only one thing to fix is shown at a time, the most important first.
-  const mk = (st.maker || "").toLowerCase();
+  // Setup is done once; after that only what stops tracking is shown, one at a time.
   let c = null;
   if (!st.location) c = ["", "Location permission nahi hai", "Allow", "openAppSettings"];
   else if (!st.gps) c = ["", "Phone ka Location (GPS) band hai", "Chalu karo", "openLocationSettings"];
-  else if (!st.battery) c = ["", "Battery saver app ko band kar sakta hai", "Theek karo", "openBattery"];
-  else if (!st.notif) c = ["", "Notification allow karein", "Allow", "askNotif"];
-  else if (!st.canInstall) c = ["tip", "App ko apne aap update hone dein", "Allow", "askInstall"];
-  else if (st.apkAvail > st.apkVer && !on) c = ["tip", "App ka naya version aaya hai", "Update karo", "updateNow"];
-  else if (/xiaomi|redmi|poco|vivo|oppo|realme|oneplus|huawei|honor|iqoo|tecno|infinix/.test(mk) && !localStorage.autostartOk)
-    c = ["tip", "App info mein Autostart ON karein, warna phone app band kar dega", "Kholo", "openAppSettings", "autostartOk"];
-  else if (!st.bg && !localStorage.bgSkip) c = ["tip", 'Location mein "Allow all the time" chunein', "Karo", "askBackground", "bgSkip"];
   else if (on && st.fixT && Date.now() - st.fixT > 5 * 60000) c = ["", "Location nahi mil rahi. Phone ka Location on rakhein.", "", ""];
   const h = c ? '<div class="check ' + c[0] + '"><span>' + esc(c[1]) + "</span>" + (c[2] ? '<button class="btn small" data-fix="' + c[3] + '">' + c[2] + "</button>" : "") + (c[4] ? '<button class="btn small sec" data-fix="' + c[4] + '">Ho gaya</button>' : "") + "</div>" : "";
   if ($("#d-checks").dataset.h !== h) { $("#d-checks").dataset.h = h; $("#d-checks").innerHTML = h; }
@@ -539,9 +627,10 @@ window.onPhotoError = m => { toast(m, 4000); renderDriver(); };
 $("#d-start").onclick = () => dutySheet(false);
 $("#d-end").onclick = () => dutySheet(true);
 $("#d-menu").onclick = () => {
-  const s = sheet("<h3>" + esc(S.name) + '</h3><p class="muted">Login ID: ' + esc(S.loginId) + "<br>Vehicle: " + esc(S.vehicle || "-") + "<br>App version " + esc(S.version) + " (" + esc(S.web) + ")" + '</p><button class="btn sec" id="x-bd">⚠️ Gaadi kharab hai - batao</button><button class="btn sec" id="x-up">🔄 App update check karo</button><button class="btn red" id="x-out">Logout</button>');
+  const s = sheet("<h3>" + esc(S.name) + '</h3><p class="muted">Login ID: ' + esc(S.loginId) + "<br>Vehicle: " + esc(S.vehicle || "-") + "<br>App version " + esc(S.version) + " (" + esc(S.web) + ")" + '</p><button class="btn sec" id="x-bd">⚠️ Gaadi kharab hai - batao</button><button class="btn sec" id="x-up">🔄 App update check karo</button><button class="btn sec" id="x-setup">⚙️ Phone setup dobara karo</button><button class="btn red" id="x-out">Logout</button>');
   s.querySelector("#x-bd").onclick = () => pickSheet("breakdown");
   s.querySelector("#x-up").onclick = () => { closeSheet(); updateNow(); };
+  s.querySelector("#x-setup").onclick = () => { closeSheet(); delete localStorage.setupDone; delete localStorage.setupSkip; renderSetup.total = 0; renderDriver(); };
   s.querySelector("#x-out").onclick = async () => { if (await ask("Logout karein?\nDuty bhi band ho jayegi.", "Logout", true)) A.logout(); };
 };
 
@@ -986,6 +1075,7 @@ function renderSettings() {
   $("#cf-time").value = config.reportTime || "09:00";
   $("#cf-end").value = String(config.autoEndHour || 22);
   $("#cf-staff").value = (config.staff || []).join("\n");
+  $("#cf-cname").value = config.callName || ""; $("#cf-cphone").value = config.callPhone || "";
   $("#al-on").checked = !!JSON.parse(A.status()).adminAlerts;
   $("#me-info").textContent = S.name + " · Login ID: " + S.loginId;
   $("#me-ver").textContent = "App version " + S.version + " (screen " + S.web + ")";
@@ -1035,6 +1125,9 @@ $("#pl-list").onclick = async e => {
 $("#cf-save").onclick = async () => {
   const c = {reportTime: $("#cf-time").value || "09:00", reportPlace: $("#cf-place").value, autoEndHour: parseInt($("#cf-end").value, 10),
     staff: $("#cf-staff").value.split(/\n|,/).map(s => s.trim()).filter(Boolean)};
+  const cn = $("#cf-cname").value.trim(), cp = $("#cf-cphone").value.replace(/[^0-9+]/g, "");
+  if (cp && cp.replace(/\D/g, "").length < 10) { toast("Mobile number poora daalo"); return; }
+  if (cp) { c.callPhone = cp; c.callName = cn || "Office"; }
   try { await change("PUT", "config", c, "Settings / staff list badli"); config = c; toast("Settings save ho gayi"); } catch (e) { toast(msg(e)); }
 };
 $("#al-on").onchange = () => { const on = $("#al-on").checked; A.setAdminAlerts(on); if (on) A.askNotif(); toast(on ? "Alerts ON" : "Alerts OFF"); };
