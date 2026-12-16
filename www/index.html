@@ -84,6 +84,16 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .chip{border:1px solid var(--line);background:#fff;border-radius:20px;padding:8px 14px;font-size:14px}
 .chip.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.chatlist{max-height:52vh;overflow:auto;padding:4px 2px;margin-bottom:6px}
+.bub{max-width:84%;width:fit-content;padding:9px 12px;border-radius:14px;margin:6px 0;font-size:16px;line-height:1.35;overflow-wrap:anywhere;background:#F1F3F5;border-top-left-radius:4px}
+.bub.out{background:#DCF4E3;margin-left:auto;border-top-left-radius:14px;border-top-right-radius:4px}
+.bub b{display:block;font-size:12px;color:var(--brand)}
+.bub small{display:block;font-size:11px;color:var(--muted);margin-top:3px;text-align:right}
+.badge{display:inline-block;min-width:20px;padding:1px 7px;border-radius:10px;background:var(--bad);color:#fff;font-size:13px;font-weight:700;margin-left:6px;text-align:center}
+nav.tabs button{position:relative}
+nav.tabs .tb{position:absolute;top:3px;right:14%;min-width:18px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:700;line-height:18px}
+.crow{display:flex;gap:10px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;margin-bottom:8px;width:100%;text-align:left;color:var(--ink)}
+.crow .b{flex:1;min-width:0}.crow small{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #toast{position:fixed;left:16px;right:16px;bottom:80px;background:#16302F;color:#fff;padding:12px 14px;border-radius:10px;z-index:1000;font-size:14px;text-align:center}
 .cred{background:var(--bg);border-radius:10px;padding:12px;font-size:16px;margin-top:10px}
 .cred b{font-family:ui-monospace,monospace;font-size:20px;letter-spacing:1px}
@@ -148,6 +158,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
       <button class="bigact" data-a="with"><i>🚗</i><span>KISKE SAATH<small>abhi gaadi mein kaun hai</small></span></button>
       <button class="dutybtn off" id="d-end" style="margin-top:22px;padding:16px;font-size:18px">DUTY END</button>
     </div>
+    <button class="bigact" id="d-chat" style="margin-top:14px"><i>💬</i><span>MESSAGES<span id="d-chatn"></span><small>Arshi / Diksha madam se baat karo</small></span></button>
     <div class="muted" id="d-wait" style="text-align:center;margin-top:10px"></div>
   </main>
 </section>
@@ -164,6 +175,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
       <button class="btn sec" id="a-share" style="margin:0 0 12px">📤 Vehicle status WhatsApp pe share karo</button>
       <div id="a-live"></div>
     </div>
+    <div id="t-chat" class="hidden"><div id="ch-list"></div></div>
     <div id="t-log" class="hidden">
       <div class="card">
         <div class="row">
@@ -243,6 +255,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
   </main>
   <nav class="tabs">
     <button data-t="live" class="on"><i>🗺️</i>Live</button>
+    <button data-t="chat"><i>💬</i>Msgs<b class="tb hidden" id="tb-chat"></b></button>
     <button data-t="log"><i>📋</i>Log</button>
     <button data-t="report"><i>📊</i>Report</button>
     <button data-t="drivers"><i>👤</i>Drivers</button>
@@ -361,6 +374,82 @@ let timers = [];
 function every(fn, ms) { fn(); timers.push(setInterval(fn, ms)); }
 function stopTimers() { timers.forEach(clearInterval); timers = []; }
 
+// ================================================================ MESSAGES (one conversation per driver with the office)
+const QS = "orderBy=%22%24key%22&limitToLast=60";
+async function loadChat(did) {
+  const r = await api("GET", "chat/" + did, null, QS);
+  return Object.values(r || {}).filter(m => m && m.t).sort((a, b) => a.t - b.t).slice(-60);
+}
+const seenKey = did => "cs_" + did;
+const seenT = did => +(localStorage[seenKey(did)] || 0);
+const markSeen = (did, t) => { if (t > seenT(did)) localStorage[seenKey(did)] = String(t); };
+/** asDriver: messages from the driver are on the right. ackT: when the driver last pressed OK (admin view). */
+function chatHtml(list, asDriver, ackT) {
+  if (!list.length) return '<div class="muted" style="text-align:center;padding:18px 0">Abhi koi message nahi</div>';
+  let last = "";
+  const lastOffice = list.filter(m => !m.d).reduce((x, m) => Math.max(x, m.t), 0); // "dekha" is known only for the latest office message
+  return list.map(m => {
+    const out = asDriver ? !!m.d : !m.d;
+    const day = dayKey(m.t), dh = day !== last ? '<div class="muted" style="text-align:center;margin:8px 0 2px">' + (day === dayKey(Date.now()) ? "Aaj" : day.slice(8, 10) + "-" + day.slice(5, 7)) + "</div>" : "";
+    last = day;
+    const who = out ? (asDriver || m.u === S.uid ? "" : esc(m.n)) : esc(m.n || (m.d ? "Driver" : "Office"));
+    const tick = !asDriver && !m.d && m.t === lastOffice ? (ackT && ackT >= m.t ? " · ✓ dekha" : " · abhi nahi dekha") : "";
+    return dh + '<div class="bub' + (out ? " out" : "") + '">' + (who ? "<b>" + who + "</b>" : "") + esc(m.x) + "<small>" + hm(m.t) + tick + "</small></div>";
+  }).join("");
+}
+async function sendChat(did, text, fromDriver) {
+  const t = Date.now(), k = t + "_" + S.uid.slice(0, 8);
+  const e = {t, u: S.uid, n: S.name, x: text};
+  if (fromDriver) e.d = 1;
+  await api("PUT", "chat/" + did + "/" + k, e);
+  if (fromDriver) api("PUT", "events/" + dayKey(t) + "/" + k, {u: S.uid, n: S.name, y: "chat", x: text, t}).catch(() => {});
+  else {
+    await api("PUT", "msg/" + did, {id: "m" + t, t, f: S.name, x: text});
+    const u = users[did] || {};
+    api("PUT", "events/" + dayKey(t) + "/" + k, {u: S.uid, n: S.name, y: "msg", x: "→ " + (u.name || "") + ": " + text, t}).catch(() => {});
+  }
+  return e;
+}
+/** The conversation sheet, for the driver (did = own uid) or an admin. */
+function chatSheet(did, asDriver) {
+  const u = asDriver ? {name: "Office"} : users[did] || {};
+  const x = asDriver ? null : live[did];
+  const quick = asDriver ? ["OK", "Aa raha hu", "10 min mein pahunchunga", "Pahunch gaya", "Traffic mein hu", "Mujhe call karo"]
+    : ["Prozone aa jao", "Office aa jao", "NMC aa jao", "Mujhe call karo", "Abhi kahan ho? Update do"];
+  const s = sheet("<h3>💬 " + esc(asDriver ? "Messages (Arshi / Diksha madam)" : u.name + " - messages") + "</h3>" +
+    (!asDriver && !(x && x.d) ? '<div class="alert w">Duty OFF hai. Driver ko notification thodi der mein ya app kholne par milega.</div>' : "") +
+    '<div class="chatlist" id="c-list"><div class="muted">Load ho raha hai...</div></div>' +
+    '<div class="chips">' + quick.map(o => '<button class="chip">' + esc(o) + "</button>").join("") + "</div>" +
+    '<div class="row"><input id="c-x" maxlength="300" placeholder="Message likho"><button class="btn small" id="c-go" style="flex:none;padding:12px 18px">Bhejo</button></div>');
+  let list = [], alive = true;
+  const draw = () => { const el = s.querySelector("#c-list"); if (!el) return; el.innerHTML = chatHtml(list, asDriver, !asDriver && msgs[did] ? msgs[did].a : 0); el.scrollTop = el.scrollHeight; };
+  const load = async () => {
+    try {
+      list = await loadChat(did);
+      if (!asDriver) { try { msgs[did] = await api("GET", "msg/" + did) || msgs[did]; } catch (e) {} }
+      if (!alive) return;
+      const mx = list.length ? list[list.length - 1].t : 0; markSeen(did, mx);
+      draw(); if (asDriver) driverBadge(); else chatBadges();
+    } catch (e) { const el = s.querySelector("#c-list"); if (el && !list.length) el.innerHTML = '<div class="err">' + esc(msg(e)) + "</div>"; }
+  };
+  const h = setInterval(load, 15000);
+  s._onclose = () => { alive = false; clearInterval(h); if (asDriver) renderDriver(); else if (tab === "chat") renderChatList(); };
+  const send = async text => {
+    text = String(text || "").trim(); if (!text) { toast("Message likho"); return; }
+    const go = s.querySelector("#c-go"); go.disabled = true;
+    try {
+      const e = await sendChat(did, text, asDriver);
+      list.push(e); markSeen(did, e.t); s.querySelector("#c-x").value = ""; draw(); toast("✓ Bhej diya");
+    } catch (er) { toast(er && er.message === "NO_INTERNET" ? "Net nahi hai. Message nahi gaya, net aane par dobara bhejo." : msg(er), 4500); }
+    go.disabled = false;
+  };
+  s.querySelectorAll(".chip").forEach(c => c.onclick = () => asDriver ? send(c.textContent) : (s.querySelector("#c-x").value = c.textContent));
+  s.querySelector("#c-go").onclick = () => send(s.querySelector("#c-x").value);
+  s.querySelector("#c-x").onkeydown = e => { if (e.key === "Enter") send(s.querySelector("#c-x").value); };
+  load();
+  return s;
+}
+
 // ================================================================ DRIVER
 let cfg = {};
 try { cfg = JSON.parse(localStorage.cfg || "{}"); } catch (e) {}
@@ -377,9 +466,22 @@ function startDriver() {
   loadCfg();
   nat("checkMsg").then(renderDriver).catch(() => {});
   every(renderDriver, 4000);
+  every(driverBadge, 60000);
 }
+let myChat = [];
+async function driverBadge() {
+  try { myChat = await loadChat(S.uid); } catch (e) { return; }
+  const n = myChat.filter(m => !m.d && m.t > seenT(S.uid)).length;
+  const el = $("#d-chatn"); if (el) el.innerHTML = n ? '<span class="badge">' + n + " naya</span>" : "";
+}
+function openDriverChat() {
+  const st = JSON.parse(A.status());
+  if (st.msg && st.msg.x) { $("#d-msg").innerHTML = ""; $("#d-msg").dataset.id = ""; nat("ackMsg").catch(() => {}); }
+  chatSheet(S.uid, true);
+}
+$("#d-chat").onclick = openDriverChat;
 window.onNativeResume = () => {
-  if (!$("#v-driver").classList.contains("hidden")) { renderDriver(); loadCfg(); nat("checkMsg").then(renderDriver).catch(() => {}); }
+  if (!$("#v-driver").classList.contains("hidden")) { renderDriver(); loadCfg(); nat("checkMsg").then(renderDriver).catch(() => {}); driverBadge(); }
   if (!$("#v-admin").classList.contains("hidden")) { renderUpd(); if (tab === "live") loadLive(); if (tab === "settings") renderSettings(); }
 };
 window.onDutyChanged = on => { renderDriver(); toast(on ? "Duty ON ✓" : "Duty band ho gayi"); };
@@ -397,7 +499,7 @@ function renderDriver() {
   }
   $("#d-wait").textContent = st.waiting > 6 || (st.photos && !on) ? "Net nahi hai. Updates / photo net aane par apne aap chale jayenge." : "";
   const m = st.msg;
-  const mh = m && m.x ? '<div class="msgbox"><b>✉ ' + esc(m.f || "Admin") + '</b> <span class="muted">' + hm(m.t) + '</span><div class="tx">' + esc(m.x) + '</div><button class="btn" data-ack="1" style="margin-top:6px">OK, dekh liya</button></div>' : "";
+  const mh = m && m.x ? '<div class="msgbox"><b>✉ ' + esc(m.f || "Admin") + '</b> <span class="muted">' + hm(m.t) + '</span><div class="tx">' + esc(m.x) + '</div><div class="row" style="margin-top:6px"><button class="btn" data-ack="1" style="margin-top:0">OK, dekh liya</button><button class="btn sec" data-reply="1" style="margin-top:0">💬 Jawab do</button></div></div>' : "";
   if ($("#d-msg").dataset.id !== (m ? m.id : "")) { $("#d-msg").dataset.id = m ? m.id : ""; $("#d-msg").innerHTML = mh; }
   // Only one thing to fix is shown at a time, the most important first.
   const mk = (st.maker || "").toLowerCase();
@@ -420,6 +522,7 @@ $("#d-checks").onclick = e => {
   if (f === "autostartOk" || f === "bgSkip") { localStorage[f] = "1"; renderDriver(); } else if (f === "updateNow") updateNow(); else A[f]();
 };
 $("#d-msg").onclick = async e => {
+  if (e.target.dataset.reply) { openDriverChat(); return; }
   if (!e.target.dataset.ack) return;
   $("#d-msg").innerHTML = ""; $("#d-msg").dataset.id = "";
   try { await nat("ackMsg"); } catch (er) {}
@@ -436,8 +539,9 @@ window.onPhotoError = m => { toast(m, 4000); renderDriver(); };
 $("#d-start").onclick = () => dutySheet(false);
 $("#d-end").onclick = () => dutySheet(true);
 $("#d-menu").onclick = () => {
-  const s = sheet("<h3>" + esc(S.name) + '</h3><p class="muted">Login ID: ' + esc(S.loginId) + "<br>Vehicle: " + esc(S.vehicle || "-") + "<br>App version " + esc(S.version) + " (" + esc(S.web) + ")" + '</p><button class="btn sec" id="x-bd">⚠️ Gaadi kharab hai - batao</button><button class="btn red" id="x-out">Logout</button>');
+  const s = sheet("<h3>" + esc(S.name) + '</h3><p class="muted">Login ID: ' + esc(S.loginId) + "<br>Vehicle: " + esc(S.vehicle || "-") + "<br>App version " + esc(S.version) + " (" + esc(S.web) + ")" + '</p><button class="btn sec" id="x-bd">⚠️ Gaadi kharab hai - batao</button><button class="btn sec" id="x-up">🔄 App update check karo</button><button class="btn red" id="x-out">Logout</button>');
   s.querySelector("#x-bd").onclick = () => pickSheet("breakdown");
+  s.querySelector("#x-up").onclick = () => { closeSheet(); updateNow(); };
   s.querySelector("#x-out").onclick = async () => { if (await ask("Logout karein?\nDuty bhi band ho jayegi.", "Logout", true)) A.logout(); };
 };
 
@@ -461,7 +565,7 @@ $("#v-driver").addEventListener("click", e => { const b = e.target.closest("[dat
 // ================================================================ ADMIN
 let users = {}, live = {}, msgs = {}, places = {}, config = {}, map, markers = {}, routeLayer, pmap, pmarker, pcircles = [], tab = "live";
 let adminGen = 0;
-const TITLES = {live: "Live", log: "Log", report: "Report", drivers: "Drivers", settings: "Settings"};
+const TITLES = {live: "Live", chat: "Messages", log: "Log", report: "Report", drivers: "Drivers", settings: "Settings"};
 const activeDrivers = () => Object.entries(users).filter(([, x]) => x.role === "driver" && x.active);
 function startAdmin() {
   show("admin");
@@ -477,7 +581,7 @@ function startAdmin() {
   // The role may have changed since this phone logged in (for example admin -> master).
   nat("refreshMe").then(t => { const n = JSON.parse(t), changed = n.role !== S.role; S = n; if (changed) start(); })
     .catch(e => { const m = e.message || ""; if (m === "DEACTIVATED" || m === "NOT_REGISTERED") { toast(msg(e), 5000); A.logout(); } });
-  loadBase().then(() => { if (gen === adminGen) every(loadLive, 30000); });
+  loadBase().then(() => { if (gen === adminGen) { every(loadLive, 30000); every(loadChats, 45000); } });
   setTab("live");
 }
 async function loadBase() {
@@ -494,11 +598,12 @@ $("nav.tabs").onclick = e => { const b = e.target.closest("button"); if (b) setT
 function setTab(t) {
   tab = t;
   $$("nav.tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
-  ["live", "log", "report", "drivers", "settings"].forEach(x => $("#t-" + x).classList.toggle("hidden", x !== t));
+  ["live", "chat", "log", "report", "drivers", "settings"].forEach(x => $("#t-" + x).classList.toggle("hidden", x !== t));
   $("#a-title").firstChild.textContent = TITLES[t];
   $("#a-sub").textContent = S.name;
   backHandler = t === "live" ? null : () => setTab("live");
   if (t === "live") { setTimeout(() => map.invalidateSize(), 50); loadLive(); }
+  if (t === "chat") renderChatList();
   if (t === "log") loadLog();
   if (t === "report") loadReport();
   if (t === "drivers") renderDrivers();
@@ -556,7 +661,8 @@ function renderLive() {
     }
     if (m && !m.a && dayKey(m.t) === today && now - m.t > 10 * 60000) al.push(["w", u.name + " ne message abhi tak nahi dekha (" + hm(m.t) + ")"]);
   });
-  $("#a-alerts").innerHTML = al.map(a => '<div class="alert ' + a[0] + '">' + esc(a[1]) + "</div>").join("");
+  drivers.forEach(([id, u]) => { const c = chats[id] || [], n = unread(id); if (n) { const m = c.filter(z => z.d).slice(-1)[0]; al.unshift(["w", "💬 " + u.name + ": " + (m ? m.x + " (" + hm(m.t) + ")" : "naya message") + (n > 1 ? " +" + (n - 1) + " aur" : ""), id]); } });
+  $("#a-alerts").innerHTML = al.map(a => '<div class="alert ' + a[0] + '"' + (a[2] ? ' data-chat="' + a[2] + '" style="cursor:pointer"' : "") + ">" + esc(a[1]) + (a[2] ? " <b>Kholo ›</b>" : "") + "</div>").join("");
   // markers + cards
   const seen = {};
   let html = "";
@@ -577,7 +683,7 @@ function renderLive() {
       (x && x.st ? "<small>" + esc(x.st) + (x.stt ? " (" + hm(x.stt) + ")" : "") + "</small>" : "") +
       "<small>Last update " + (x ? ago(x.s) + " pehle" : "-") + (x && x.b >= 0 ? " · 🔋" + x.b + "%" : "") + (x && x.g === false ? " · GPS OFF" : "") + "</small>" +
       "<small>Aaj " + (dk.km || 0) + " km" + (dk.f ? " · start " + hm(dk.f) : "") + "</small>" +
-      (m && dayKey(m.t) === today ? "<small>✉ " + esc(m.x) + " · " + (m.a ? "✓ dekha " + hm(m.a) : "abhi nahi dekha") + "</small>" : "") + "</div>" +
+      (unread(id) ? '<small style="color:var(--bad);font-weight:700">💬 ' + unread(id) + " naya message</small>" : "") + (m && dayKey(m.t) === today ? "<small>✉ " + esc(m.x) + " · " + (m.a ? "✓ dekha " + hm(m.a) : "abhi nahi dekha") + "</small>" : "") + "</div>" +
       '<div class="bt"><button class="btn small sec" data-route="' + id + '">Route</button><button class="btn small sec" data-msg="' + id + '">Msg</button><button class="btn small sec" data-more="' + id + '">⋯</button></div></div>';
   });
   Object.keys(markers).forEach(id => { if (!seen[id]) { map.removeLayer(markers[id]); delete markers[id]; } });
@@ -591,23 +697,33 @@ $("#a-live").onclick = e => {
   const o = e.target.closest("[data-more]"); if (o) { moreSheet(o.dataset.more); return; }
   const d = e.target.closest(".drv"); if (d && markers[d.dataset.id]) { map.setView(markers[d.dataset.id].getLatLng(), 16); window.scrollTo(0, 0); }
 };
-function msgSheet(id) {
-  const u = users[id], x = live[id];
-  const opts = ["Prozone aa jao", "Office aa jao", "NMC aa jao", "Mujhe call karo", "Abhi kahan ho? Update do"];
-  const s = sheet("<h3>" + esc(u.name) + " ko message</h3>" + (x && x.d ? "" : '<div class="alert w">Driver ki duty OFF hai. Message tab dikhega jab wo app kholega ya duty start karega.</div>') +
-    '<div class="chips">' + opts.map(o => '<button class="chip">' + esc(o) + "</button>").join("") + '</div><label>Message</label><input id="m-x" maxlength="200"><p class="muted">Duty ON ho to driver ke phone pe lagbhag 1 min mein notification aata hai.</p><button class="btn" id="m-go">Bhejo</button>');
-  s.querySelectorAll(".chip").forEach(c => c.onclick = () => { s.querySelector("#m-x").value = c.textContent; });
-  s.querySelector("#m-go").onclick = async () => {
-    const text = s.querySelector("#m-x").value.trim(); if (!text) { toast("Message likhein"); return; }
-    s.querySelector("#m-go").disabled = true;
-    const now = Date.now();
-    try {
-      await api("PUT", "msg/" + id, {id: "m" + now, t: now, f: S.name, x: text});
-      api("PUT", "events/" + dayKey(now) + "/" + now + "_" + S.uid.slice(0, 8), {u: S.uid, n: S.name, y: "msg", x: "→ " + u.name + ": " + text, t: now}).catch(() => {});
-      closeSheet(); toast("Message bhej diya"); loadLive();
-    } catch (er) { toast(msg(er)); s.querySelector("#m-go").disabled = false; }
-  };
+function msgSheet(id) { chatSheet(id, false); }
+let chats = {};
+const unread = id => (chats[id] || []).filter(m => m.d && m.t > seenT(id)).length;
+async function loadChats() {
+  const ds = Object.entries(users).filter(([, x]) => x.role === "driver");
+  await Promise.all(ds.map(async ([id]) => { try { chats[id] = await loadChat(id); } catch (e) {} }));
+  chatBadges();
+  if (tab === "chat" && !$("#sheet")) renderChatList();
+  if (tab === "live" && Object.keys(live).length) renderLive();
 }
+function chatBadges() {
+  const n = activeDrivers().reduce((s, [id]) => s + unread(id), 0);
+  const b = $("#tb-chat"); if (b) { b.textContent = n; b.classList.toggle("hidden", !n); }
+}
+function renderChatList() {
+  const ds = Object.entries(users).filter(([id, x]) => x.role === "driver" && (x.active || (chats[id] || []).length));
+  const last = id => { const c = chats[id] || []; return c.length ? c[c.length - 1] : null; };
+  ds.sort((a, b) => ((last(b[0]) || {}).t || 0) - ((last(a[0]) || {}).t || 0) || String(a[1].name).localeCompare(b[1].name));
+  $("#ch-list").innerHTML = (ds.length ? ds.map(([id, u]) => {
+    const m = last(id), n = unread(id);
+    return '<button class="crow" data-chat="' + id + '"><span style="font-size:26px">💬</span><span class="b"><b>' + esc(u.name) + "</b>" + (n ? '<span class="badge">' + n + "</span>" : "") +
+      "<small>" + (m ? (m.d ? "" : esc(m.n || "") + ": ") + esc(m.x) : "Abhi koi message nahi") + "</small></span><small>" + (m ? dm(m.t) : "") + "</small></button>";
+  }).join("") : '<div class="card muted">Abhi koi driver nahi</div>') + '<p class="muted">Har driver ki poori baat yahan rehti hai. Driver bhi apne app ke MESSAGES button se jawab de sakta hai.</p>';
+  chatBadges();
+}
+$("#ch-list").onclick = e => { const b = e.target.closest("[data-chat]"); if (b) chatSheet(b.dataset.chat, false); };
+$("#a-alerts").onclick = e => { const b = e.target.closest("[data-chat]"); if (b) chatSheet(b.dataset.chat, false); };
 function moreSheet(id) {
   const u = users[id], x = live[id];
   const s = sheet("<h3>" + esc(u.name) + '</h3><p class="muted">Login ID: ' + esc(u.loginId) + "<br>Mobile: " + esc(u.phone || "-") + "<br>Vehicle: " + esc(u.vehicle || "-") + (x && x.ver ? "<br>App version " + esc(x.ver) : "") + "</p>" +
@@ -669,7 +785,7 @@ async function showRoute(id, day) {
 $("#a-routeclear").onclick = () => { if (routeLayer) map.removeLayer(routeLayer); routeLayer = null; $("#a-routebar").classList.add("hidden"); };
 
 // ---------------------------------------------------------------- log
-const LBL = {duty_start: "Duty start", duty_end: "Duty end", duty_auto_end: "Duty auto end (raat)", pickup: "Pickup", drop: "Drop", with: "With", breakdown: "⚠️ Gaadi problem", note: "Update", arrive: "Pahuncha", leave: "Nikla", msg: "✉ Message", msg_ok: "✓ Message dekha"};
+const LBL = {duty_start: "Duty start", duty_end: "Duty end", duty_auto_end: "Duty auto end (raat)", pickup: "Pickup", drop: "Drop", with: "With", breakdown: "⚠️ Gaadi problem", note: "Update", arrive: "Pahuncha", leave: "Nikla", msg: "✉ Message", msg_ok: "✓ Message dekha", chat: "💬 Driver ka message"};
 const label = e => (LBL[e.y] || e.y) + (e.pl ? " " + e.pl : "") + (e.x ? " - " + e.x : "") + (e.od ? " (odometer " + e.od + ")" : "");
 let logPhotos = {}, logOdo = {}, photoMarker = null;
 async function loadLog() {
