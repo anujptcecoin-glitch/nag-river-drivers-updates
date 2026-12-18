@@ -648,16 +648,18 @@ const KN = k => k === "end" ? "End" : "Start";
 const fmtN = n => n ? Number(n).toLocaleString("en-IN") : "-";
 window.onOdoBusy = () => toast("📷 Meter ki reading padh raha hu...", 6000);
 window.onOdoRead = (kind, v) => { toast("✓ Meter reading " + KN(kind) + ": " + v + " km (photo se)", 4500); A.vibrate && A.vibrate(); renderDriver(); };
-window.onOdoAsk = (kind, key, j) => { let r = {}; try { r = JSON.parse(j || "{}"); } catch (e) {} odoAsk(kind, key || "", null, "unread"); };
+window.onOdoAsk = (kind, key, j) => { let r = {}; try { r = JSON.parse(j || "{}"); } catch (e) {} odoAsk(kind, key || "", null, "unread", null, (r.suggest || []).slice(0, 3)); };
 /** Driver types a reading. day: null = today (or yyyy-mm-dd of an earlier day). why: unread / nophoto / missing. */
-function odoAsk(kind, key, day, why, onDone) {
+function odoAsk(kind, key, day, why, onDone, guesses) {
   const ph = why === "unread" && A.lastPhoto ? A.lastPhoto() : "";
   const head = why === "unread" ? "Photo se reading saaf nahi padh paya." : why === "nophoto" ? "Photo nahi li. Meter dekh kar reading likho." : "Is din ki reading nahi hai.";
   const s = sheet("<h3>🔢 Meter reading likho · " + (day ? day.slice(8) + "-" + day.slice(5, 7) + " · " : "") + "Duty " + KN(kind) + '</h3><p class="muted" style="margin-top:0">' + head + " Sirf poore km likho (jaise 45231). Aapki likhi reading laal rang mein dikhegi.</p>" +
     (ph ? '<img alt="Meter photo" src="data:image/jpeg;base64,' + ph + '" style="width:100%;border-radius:10px;display:block;margin-bottom:10px">' : "") +
+    (guesses && guesses.length ? '<div class="muted">Photo mein shayad ye hai (meter dekh ke sahi ho to dabao):</div><div class="chips">' + guesses.map(g => '<button class="chip" data-g="' + g + '" style="font-size:18px;font-weight:700">' + g + "</button>").join("") + "</div>" : "") +
     '<input id="o-v" class="odoin" type="number" inputmode="numeric" placeholder="km"><button class="dutybtn on" id="o-go" style="font-size:19px;padding:16px">Save</button>' +
     '<button class="btn sec" id="o-no">Baad mein (MERA DATA mein likh sakte ho)</button>');
   s.querySelector("#o-no").onclick = () => closeSheet();
+  s.querySelectorAll("[data-g]").forEach(c => c.onclick = () => { s.querySelector("#o-v").value = c.dataset.g; });
   s.querySelector("#o-go").onclick = async () => {
     const v = parseInt(s.querySelector("#o-v").value, 10);
     if (!(v > 0) || v > 9999999) { toast("Sahi reading likho"); return; }
@@ -1052,8 +1054,8 @@ $("#lg-list").onclick = async e => {
     if (!img || !A.ocrImage) return;
     const b = box(); if (b) b.innerHTML = '<div class="muted">🔍 Photo se reading padh raha hu (deep OCR)...</div>';
     try {
-      const [lo, hi] = await expectRange(p.u, day, end ? "end" : "start");
-      const r = JSON.parse(await nat("ocrImage", img, String(lo), String(hi)));
+      const [lo, hi, dg] = await expectRange(p.u, day, end ? "end" : "start");
+      const r = JSON.parse(await nat("ocrImage", img, String(lo), String(hi), String(dg)));
       if (r.sure && r.value > 0) {
         if (!cur || src !== "ocr" || manual) { await saveOdo(r.value, "ocr"); }
         drawOdo(r.value, "ocr", lo >= 0 ? "pichli readings se match" : "");
@@ -1085,11 +1087,13 @@ async function expectRange(uid, day, kind) {
   const [d0, o0] = await Promise.all([api("GET", "daily", null, q), api("GET", "odo", null, q)]);
   const rows = {};
   Object.keys(Object.assign({}, d0 || {}, o0 || {})).forEach(dk => { const m = odoMerge(((d0 || {})[dk] || {})[uid] || {}, ((o0 || {})[dk] || {})[uid] || {}); if (m.s || m.e) rows[dk] = m; });
-  if (kind === "end" && rows[day] && rows[day].s) return [rows[day].s, rows[day].s + 800];
+  // learnt: how many digits this vehicle's odometer has (from the latest earlier reading)
+  const anyPrev = Object.keys(rows).filter(dk => dk <= day).sort().pop(), dg = anyPrev ? String(rows[anyPrev].e || rows[anyPrev].s).length : 0;
+  if (kind === "end" && rows[day] && rows[day].s) return [rows[day].s, rows[day].s + 800, dg];
   const prev = Object.keys(rows).filter(dk => dk < day).sort().pop();
-  if (!prev) return [-1, -1];
+  if (!prev) return [-1, -1, dg];
   const last = rows[prev].e || rows[prev].s, n = Math.max(1, Math.min(60, Math.round((Date.parse(day) - Date.parse(prev)) / 86400000)));
-  return kind === "end" ? [last, last + 800 * n] : [Math.max(0, last - 1), last + 150 + 300 * n];
+  return kind === "end" ? [last, last + 800 * n, dg] : [Math.max(0, last - 1), last + 150 + 300 * n, dg];
 }
 $("#lg-date").onchange = loadLog; $("#lg-drv").onchange = loadLog;
 $("#lg-route").onclick = () => { const id = $("#lg-drv").value; if (!id) { toast("Pehle driver chuno"); return; } const d = $("#lg-date").value; setTab("live"); showRoute(id, d); };
@@ -1151,8 +1155,8 @@ $("#rp-ocr").onclick = async () => {
       n++; btn.textContent = "🔍 Padh raha hu " + n + " / " + todo.length + "...";
       try {
         const im = await api("GET", "photoimg/" + w.day + "/" + w.id); if (!im) continue;
-        const end = w.p.k === "end", [lo, hi] = await expectRange(w.p.u, w.day, end ? "end" : "start");
-        const r = JSON.parse(await nat("ocrImage", im, String(lo), String(hi)));
+        const end = w.p.k === "end", [lo, hi, dg] = await expectRange(w.p.u, w.day, end ? "end" : "start");
+        const r = JSON.parse(await nat("ocrImage", im, String(lo), String(hi), String(dg)));
         if (!(r.sure && r.value > 0)) continue;
         const up = {}; up[end ? "e" : "s"] = r.value; up[end ? "se" : "ss"] = "ocr";
         await change("PATCH", "odo/" + w.day + "/" + w.p.u, up, "Meter reading " + (end ? "end" : "start") + " (photo se, OCR): " + w.p.n + " " + w.day.slice(8) + "-" + w.day.slice(5, 7) + " = " + r.value);
