@@ -1,10 +1,10 @@
 {
-  "web": 4,
-  "webSha": "318f9288a20a69f750ef0ca9ee93b44803688c3879d8f9eb873907953c34af18",
-  "webMinApk": 4,
-  "apk": 6,
-  "apkName": "1.5",
-  "apkSha": "5ab1f1cb283e17955fa9c3b33ab4438ac52f54cfe79547ab60230261362ef4bc",
-  "apkBytes": 1687824,
-  "published": "2026-12-16 08:20 UTC"
+  "web": 5,
+  "webSha": "0552bf11fe914c81a499ded667fd97b832af97925ab61b7852ff1dd84aa3e255",
+  "webMinApk": 7,
+  "apk": 7,
+  "apkName": "1.6",
+  "apkSha": "401a2e57644c8da617a2b1d452f56efbf33dce02eb9c2fa49ac2e2702cbc98c4",
+  "apkBytes": 22684137,
+  "published": "2026-12-18 11:49 UTC"
 }

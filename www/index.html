@@ -100,6 +100,10 @@ nav.tabs .tb{position:absolute;top:3px;right:14%;min-width:18px;padding:0 5px;bo
 .mk{background:none;border:0}
 .mk div{width:34px;height:34px;border-radius:50%;color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .leaflet-tooltip{font-size:12px}
+.rd{color:var(--bad);font-weight:700}
+.odoin{font-size:28px;font-weight:800;text-align:center;letter-spacing:2px;padding:14px}
+.dtab td,.dtab th{padding:6px 4px;font-size:14px}.dtab th{font-size:12px}
+.dtab .tot{font-size:22px;font-weight:800}
 </style>
 </head>
 <body>
@@ -161,6 +165,7 @@ nav.tabs .tb{position:absolute;top:3px;right:14%;min-width:18px;padding:0 5px;bo
       <button class="dutybtn off" id="d-end" style="margin-top:22px;padding:16px;font-size:18px">DUTY END</button>
     </div>
     <button class="bigact" id="d-chat" style="margin-top:14px"><i>💬</i><span>MESSAGES<span id="d-chatn"></span><small>Arshi / Diksha madam se baat karo</small></span></button>
+    <button class="bigact" id="d-data"><i>📊</i><span>MERA DATA<small>roz ka time, meter reading, km</small></span></button>
     <div class="muted" id="d-wait" style="text-align:center;margin-top:10px"></div>
     </div>
   </main>
@@ -194,7 +199,8 @@ nav.tabs .tb{position:absolute;top:3px;right:14%;min-width:18px;padding:0 5px;bo
         <label>Month</label>
         <input type="month" id="rp-month">
         <button class="btn" id="rp-share">Excel (CSV) share karo</button>
-        <p class="muted">GPS km phone se gine gaye hain (approx). Odometer km un readings se hai jo aap Log mein meter photo dekh kar bharte ho. Vendor bill se milane ke liye.</p>
+        <button class="btn sec" id="rp-ocr">🔍 Photos se missing readings bharo</button>
+        <p class="muted">GPS km phone se gine gaye hain (approx). Odometer readings meter photo se apne aap padhi jati hain. Jo photo se nahi padhi gayi, wo driver ne likhi hai (<span class="rd">laal</span>) ya admin ne Log mein bhari hai. Vendor bill se milane ke liye.</p>
       </div>
       <div id="rp-out"></div>
     </div>
@@ -284,6 +290,13 @@ const hm = ms => { if (!ms) return "-"; const d = new Date(ms + IST); return d.t
 const ago = ms => { if (!ms) return "kabhi nahi"; const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); if (s < 60) return s + " sec"; if (s < 3600) return Math.round(s / 60) + " min"; if (s < 86400) return Math.round(s / 3600) + " ghante"; return Math.round(s / 86400) + " din"; };
 const rnd = n => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
 let S = {};
+/** One day's meter readings: the office's record (odo) wins over the phone's (daily). Sources: ocr = read from photo, drv = typed by driver, adm = typed by admin. */
+function odoMerge(r, od) {
+  const o = {f: r.f, l: r.l, km: r.km, s: r.os, ss: r.ss || (r.os ? "adm" : ""), e: r.oe, se: r.se || (r.oe ? "adm" : "")};
+  if (od && od.s) { o.s = od.s; o.ss = od.ss || "adm"; }
+  if (od && od.e) { o.e = od.e; o.se = od.se || "adm"; }
+  return o;
+}
 
 // ---------------------------------------------------------------- native bridge
 const pending = {}; let seq = 0;
@@ -621,9 +634,110 @@ function dutySheet(end) {
   const s = sheet("<h3>Duty " + (end ? "End" : "Start") + '</h3><button class="dutybtn ' + (end ? "off" : "on") + '" id="x-ph" style="font-size:19px;margin-top:0">📷 Meter ki photo + ' + w + "</button>" +
     '<button class="btn sec" id="x-no" style="padding:16px;font-size:16px">Photo ke bina ' + w + "</button>");
   s.querySelector("#x-ph").onclick = () => { closeSheet(); A.dutyPhoto(end ? "end" : "start"); };
-  s.querySelector("#x-no").onclick = () => { closeSheet(); if (end) A.endDuty(""); else A.startDuty(""); };
+  s.querySelector("#x-no").onclick = () => {
+    closeSheet(); if (end) A.endDuty(""); else A.startDuty("");
+    if (A.setOdo) setTimeout(() => odoAsk(end ? "end" : "start", "", null, "nophoto"), 900);
+  };
 }
 window.onPhotoError = m => { toast(m, 4000); renderDriver(); };
+
+// ---------------------------------------------------------------- odometer (meter) reading
+// The phone reads the meter photo itself. Only when it cannot read it for sure is the driver asked to type it;
+// a typed reading is shown in red everywhere, so the office knows it was not read from the photo.
+const KN = k => k === "end" ? "End" : "Start";
+const fmtN = n => n ? Number(n).toLocaleString("en-IN") : "-";
+window.onOdoBusy = () => toast("📷 Meter ki reading padh raha hu...", 6000);
+window.onOdoRead = (kind, v) => { toast("✓ Meter reading " + KN(kind) + ": " + v + " km (photo se)", 4500); A.vibrate && A.vibrate(); renderDriver(); };
+window.onOdoAsk = (kind, key, j) => { let r = {}; try { r = JSON.parse(j || "{}"); } catch (e) {} odoAsk(kind, key || "", null, "unread"); };
+/** Driver types a reading. day: null = today (or yyyy-mm-dd of an earlier day). why: unread / nophoto / missing. */
+function odoAsk(kind, key, day, why, onDone) {
+  const ph = why === "unread" && A.lastPhoto ? A.lastPhoto() : "";
+  const head = why === "unread" ? "Photo se reading saaf nahi padh paya." : why === "nophoto" ? "Photo nahi li. Meter dekh kar reading likho." : "Is din ki reading nahi hai.";
+  const s = sheet("<h3>🔢 Meter reading likho · " + (day ? day.slice(8) + "-" + day.slice(5, 7) + " · " : "") + "Duty " + KN(kind) + '</h3><p class="muted" style="margin-top:0">' + head + " Sirf poore km likho (jaise 45231). Aapki likhi reading laal rang mein dikhegi.</p>" +
+    (ph ? '<img alt="Meter photo" src="data:image/jpeg;base64,' + ph + '" style="width:100%;border-radius:10px;display:block;margin-bottom:10px">' : "") +
+    '<input id="o-v" class="odoin" type="number" inputmode="numeric" placeholder="km"><button class="dutybtn on" id="o-go" style="font-size:19px;padding:16px">Save</button>' +
+    '<button class="btn sec" id="o-no">Baad mein (MERA DATA mein likh sakte ho)</button>');
+  s.querySelector("#o-no").onclick = () => closeSheet();
+  s.querySelector("#o-go").onclick = async () => {
+    const v = parseInt(s.querySelector("#o-v").value, 10);
+    if (!(v > 0) || v > 9999999) { toast("Sahi reading likho"); return; }
+    let lo = -1, hi = -1;
+    if (!day) { try { [lo, hi] = JSON.parse(A.odoRange(kind)); } catch (e) {} }
+    else if (onDone && onDone.range) [lo, hi] = onDone.range;
+    const st = JSON.parse(A.status()), dayStart = !day ? st.odoS : (onDone && onDone.start);
+    if (kind === "end" && dayStart && v < dayStart) { toast("End reading start (" + dayStart + ") se kam nahi ho sakti", 4500); return; }
+    if (lo >= 0 && (v < lo || v > hi) && !(await ask("Reading " + v + " km pakka sahi hai?\nPichli readings ke hisaab se ye " + lo + " se " + hi + " ke beech honi chahiye.", "Haan, sahi hai"))) return;
+    const r = day ? A.setOdoDay(day, kind, String(v)) : A.setOdo(kind, String(v), key || "");
+    if (r !== "ok") { toast("Save nahi hui"); return; }
+    closeSheet(); toast("✓ Reading save ho gayi: " + v + " km"); A.vibrate && A.vibrate();
+    if (typeof onDone === "function") onDone(v); else if (onDone && onDone.cb) onDone.cb(v);
+    renderDriver();
+  };
+  setTimeout(() => { const i = s.querySelector("#o-v"); if (i) i.focus(); }, 200);
+}
+
+// ---------------------------------------------------------------- MERA DATA (driver's own days)
+// Only duty time and meter readings / meter km. GPS km is not shown to drivers.
+const daysOfMonth = m => { const out = [], today = dayKey(Date.now()); for (let d = 1; d <= 31; d++) { const k = m + "-" + String(d).padStart(2, "0"); if (k > today) break; if (new Date(k + "T00:00:00Z").getUTCMonth() + 1 !== +m.slice(5, 7)) break; out.push(k); } return out; };
+let odoReadable = true;
+async function myDays(m) {
+  const days = daysOfMonth(m), out = {};
+  let cache = {}; try { cache = JSON.parse(localStorage["myData_" + m] || "{}"); } catch (e) {}
+  let net = true;
+  await Promise.all(days.map(async day => {
+    try {
+      const [r, od] = await Promise.all([api("GET", "daily/" + day + "/" + S.uid), odoReadable ? api("GET", "odo/" + day + "/" + S.uid).catch(e => { if (/Permission/.test(e.message)) odoReadable = false; return null; }) : null]);
+      if (r || od) out[day] = odoMerge(r || {}, od || {});
+    } catch (e) { net = false; if (cache[day]) out[day] = cache[day]; }
+  }));
+  if (net) localStorage["myData_" + m] = JSON.stringify(out);
+  // today: the phone's own copy is newest
+  const st = JSON.parse(A.status()), t = dayKey(Date.now());
+  if (t.slice(0, 7) === m && (st.odoS || st.odoE || out[t])) {
+    const o = out[t] || {};
+    if (st.odoS && !o.s) { o.s = st.odoS; o.ss = st.odoSs || "drv"; }
+    if (st.odoE && (!o.e || o.se !== "adm")) { o.e = st.odoE; o.se = st.odoEs || "drv"; }
+    if (!o.f && st.startedAt && dayKey(st.startedAt) === t) o.f = st.startedAt;
+    out[t] = o;
+  }
+  // the newest reading helps the phone check the next photo
+  const last = Object.keys(out).sort().reverse().find(d => out[d].e || out[d].s);
+  if (last && A.odoHist) A.odoHist(last, String(out[last].e || out[last].s));
+  return {out, net};
+}
+function myDataSheet(m) {
+  const t = dayKey(Date.now()), prev = dayKey(Date.parse(t.slice(0, 7) + "-01T00:00:00Z") - 86400000 - IST).slice(0, 7);
+  m = m || t.slice(0, 7);
+  const s = sheet('<h3>📊 Mera data</h3><div class="chips"><button class="chip' + (m === t.slice(0, 7) ? " on" : "") + '" data-m="' + t.slice(0, 7) + '">Is mahina</button><button class="chip' + (m === prev ? " on" : "") + '" data-m="' + prev + '">Pichla mahina</button></div><div id="md-out" class="muted">Load ho raha hai...</div>');
+  s.querySelectorAll("[data-m]").forEach(b => b.onclick = () => myDataSheet(b.dataset.m));
+  myDays(m).then(({out, net}) => {
+    const el = s.querySelector("#md-out"); if (!el) return;
+    const days = Object.keys(out).sort().reverse();
+    let tot = 0, red = false;
+    const cell = (v, src, day, kind) => {
+      if (v) { if (src === "drv") red = true; return '<td class="n' + (src === "drv" ? " rd" : "") + '">' + v + "</td>"; }
+      return (Date.parse(t) - Date.parse(day)) / 86400000 <= 35 ? '<td><button class="btn small sec" style="padding:6px 8px" data-w="' + day + "|" + kind + '">✏️ Likho</button></td>' : "<td>-</td>";
+    };
+    const rows = days.map(day => {
+      const o = out[day], km = o.s && o.e && o.e >= o.s ? o.e - o.s : null;
+      tot += km || 0;
+      return "<tr><td>" + day.slice(8) + "-" + day.slice(5, 7) + "</td><td style='font-size:12px'>" + hm(o.f) + "<br>" + (day === t && JSON.parse(A.status()).onDuty ? "chalu" : hm(o.l)) + "</td>" + cell(o.s, o.ss, day, "start") + cell(o.e, o.se, day, "end") + '<td class="n"><b>' + (km == null ? "-" : km) + "</b></td></tr>";
+    }).join("");
+    el.classList.remove("muted");
+    el.innerHTML = (net ? "" : '<div class="alert w">Net nahi hai. Pichli baar ka data dikh raha hai.</div>') +
+      '<div class="card" style="text-align:center;padding:10px"><div class="muted">Meter se km (' + esc(m) + ')</div><div class="tot" style="font-size:26px;font-weight:800">' + fmtN(tot) + " km</div><div class=\"muted\">" + days.length + " din</div></div>" +
+      (days.length ? '<div class="tw"><table class="dtab"><tr><th>Date</th><th>Duty<br>start/end</th><th>Meter<br>start</th><th>Meter<br>end</th><th>Km</th></tr>' + rows + "</table></div>" : '<div class="muted">Is mahine ka data nahi</div>') +
+      (red ? '<p class="muted"><span class="rd">Laal</span> = aapne khud likhi reading.</p>' : "");
+    el.querySelectorAll("[data-w]").forEach(b => b.onclick = () => {
+      const [day, kind] = b.dataset.w.split("|"), o = out[day] || {};
+      let range = null;
+      if (kind === "end" && o.s) range = [o.s, o.s + 800];
+      else { const before = Object.keys(out).filter(d => d < day && (out[d].e || out[d].s)).sort().pop(); if (before) { const lv = out[before].e || out[before].s, n = Math.max(1, Math.round((Date.parse(day) - Date.parse(before)) / 86400000)); range = kind === "end" ? [lv, lv + 800 * n] : [lv - 1, lv + 150 + 300 * n]; } }
+      odoAsk(kind, "", day === t ? null : day, "missing", {range, start: o.s, cb: () => setTimeout(() => myDataSheet(m), 400)});
+    });
+  });
+}
+$("#d-data").onclick = () => { if (!A.setOdo) { toast("Iske liye app update chahiye. Menu → App update check karo.", 5000); return; } myDataSheet(); };
 $("#d-start").onclick = () => dutySheet(false);
 $("#d-end").onclick = () => dutySheet(true);
 $("#d-menu").onclick = () => {
@@ -874,19 +988,19 @@ async function showRoute(id, day) {
 $("#a-routeclear").onclick = () => { if (routeLayer) map.removeLayer(routeLayer); routeLayer = null; $("#a-routebar").classList.add("hidden"); };
 
 // ---------------------------------------------------------------- log
-const LBL = {duty_start: "Duty start", duty_end: "Duty end", duty_auto_end: "Duty auto end (raat)", pickup: "Pickup", drop: "Drop", with: "With", breakdown: "⚠️ Gaadi problem", note: "Update", arrive: "Pahuncha", leave: "Nikla", msg: "✉ Message", msg_ok: "✓ Message dekha", chat: "💬 Driver ka message"};
+const LBL = {odo: "🔢 Meter reading", duty_start: "Duty start", duty_end: "Duty end", duty_auto_end: "Duty auto end (raat)", pickup: "Pickup", drop: "Drop", with: "With", breakdown: "⚠️ Gaadi problem", note: "Update", arrive: "Pahuncha", leave: "Nikla", msg: "✉ Message", msg_ok: "✓ Message dekha", chat: "💬 Driver ka message"};
 const label = e => (LBL[e.y] || e.y) + (e.pl ? " " + e.pl : "") + (e.x ? " - " + e.x : "") + (e.od ? " (odometer " + e.od + ")" : "");
-let logPhotos = {}, logOdo = {}, photoMarker = null;
+let logPhotos = {}, logOdo = {}, logDaily = {}, photoMarker = null;
 async function loadLog() {
   const day = $("#lg-date").value || dayKey(Date.now()), f = $("#lg-drv").value;
   $("#lg-list").innerHTML = '<div class="muted">Load ho raha hai...</div>';
   try {
-    const [ev, ph, od] = await Promise.all([api("GET", "events/" + day), api("GET", "photos/" + day), api("GET", "odo/" + day)]);
-    logPhotos = ph || {}; logOdo = od || {};
+    const [ev, ph, od, dl] = await Promise.all([api("GET", "events/" + day), api("GET", "photos/" + day), api("GET", "odo/" + day), api("GET", "daily/" + day)]);
+    logPhotos = ph || {}; logOdo = od || {}; logDaily = dl || {};
     const list = Object.values(ev || {}).concat(Object.entries(logPhotos).map(([id, p]) => Object.assign({y: "photo", id}, p)))
       .filter(e => !f || e.u === f).sort((a, b) => a.t - b.t);
     $("#lg-list").innerHTML = list.length ? list.map(e => '<div class="item"><span class="t">' + hm(e.t) + '</span><span class="b"><b>' + esc(e.n) + "</b> " +
-      (e.y === "photo" ? "📷 Meter photo (" + (e.k === "end" ? "Duty end" : "Duty start") + ")" : esc(label(e))) + (e.v ? "<small>" + esc(e.v) + "</small>" : "") + "</span>" +
+      (e.y === "photo" ? "📷 Meter photo (" + (e.k === "end" ? "Duty end" : "Duty start") + ")" + (e.r ? ' <span class="' + (e.rs === "drv" ? "rd" : "") + '">' + e.r + "</span>" : "") : e.y === "odo" && /driver ne likha/.test(e.x || "") ? '<span class="rd">' + esc(label(e)) + "</span>" : esc(label(e))) + (e.v ? "<small>" + esc(e.v) + "</small>" : "") + "</span>" +
       (e.y === "photo" ? '<button class="btn small sec" data-ph="' + esc(e.id) + '">Dekho</button>' : "") + "</div>").join("") : '<div class="muted">Is din koi entry nahi</div>';
   } catch (e) { $("#lg-list").innerHTML = '<div class="err">' + esc(msg(e)) + "</div>"; }
 }
@@ -899,31 +1013,84 @@ $("#lg-list").onclick = async e => {
   const b = e.target.closest("[data-ph]"); if (!b) return;
   const id = b.dataset.ph, p = logPhotos[id], day = $("#lg-date").value || dayKey(Date.now());
   if (!p) return;
-  const end = p.k === "end", cur = (logOdo[p.u] || {})[end ? "e" : "s"] || "";
+  const end = p.k === "end", f = end ? "e" : "s";
+  const mo = odoMerge(logDaily[p.u] || {}, logOdo[p.u] || {}), cur = mo[f] || "", src = mo["s" + f] || "";
   const pl = p.la ? nearPlace(p.la, p.lo) : "";
   const s = sheet("<h3>📷 " + esc(p.n) + " · " + (end ? "Duty end" : "Duty start") + " · " + hm(p.t) + '</h3><div id="ph-img" class="muted">Photo load ho rahi hai...</div>' +
     '<p style="margin:10px 0 0">' + (p.la ? "📍 " + (pl ? "<b>" + esc(pl) + "</b> · " : "") + p.la.toFixed(5) + ", " + p.lo.toFixed(5) + (p.ac ? " (±" + p.ac + " m)" : "") : "📍 Location nahi mili") + "</p>" +
     (p.la ? '<button class="btn sec" id="ph-map" style="margin-top:8px">Map pe dekho</button>' : "") +
-    '<label>Meter reading (km) - photo dekh kar bharein, report mein aayegi</label><div class="row"><input id="ph-r" type="number" inputmode="numeric" value="' + esc(cur) + '"><button class="btn small" id="ph-s" style="flex:none;padding:12px 18px">Save</button></div>');
+    '<div class="card" style="margin:12px 0 0;padding:12px"><div id="ph-odo"></div></div>');
+  let img = null;
+  const box = () => s.querySelector("#ph-odo");
+  const saveOdo = async (n, how) => {
+    const up = {}; up[f] = n; up["s" + f] = how;
+    await change("PATCH", "odo/" + day + "/" + p.u, up, "Meter reading " + (end ? "end" : "start") + (how === "ocr" ? " (photo se, OCR)" : "") + ": " + p.n + " " + day.slice(8) + "-" + day.slice(5, 7) + " = " + n);
+    logOdo[p.u] = Object.assign(logOdo[p.u] || {}, up);
+  };
+  const drawOdo = (val, how, note, cands) => {
+    const b = box(); if (!b) return;
+    const deep = A.ocrImage ? '<button class="btn small sec" id="ph-deep" style="margin-top:8px">🔍 Deep OCR (photo dobara padho)</button>' : "";
+    if (val && how === "ocr") {
+      b.innerHTML = '<div class="muted">Meter reading (km)</div><div style="font-size:24px;font-weight:800">' + val + '</div><div class="muted">✓ Photo se apne aap padhi gayi' + (note ? " · " + esc(note) : "") + "</div>" +
+        (isMaster() ? '<button class="btn small sec" id="ph-edit" style="margin-top:8px">Galat hai? Badlo (sirf Master)</button>' : "");
+      const ed = b.querySelector("#ph-edit"); if (ed) ed.onclick = () => drawOdo(val, "adm-edit");
+      return;
+    }
+    b.innerHTML = (val ? '<div class="muted">Meter reading (km)</div><div style="font-size:24px;font-weight:800" class="' + (how === "drv" ? "rd" : "") + '">' + val + '</div><div class="muted">' + (how === "drv" ? '<span class="rd">Driver ne khud likhi</span> (photo se nahi padhi gayi)' : how === "adm" ? "Admin ne likhi" : "") + "</div>" : "") +
+      (note ? '<div class="muted" style="margin-top:6px">' + esc(note) + "</div>" : "") +
+      (cands && cands.length ? '<div class="chips">' + cands.map(c => '<button class="chip" data-c="' + c + '">' + c + "</button>").join("") + "</div>" : "") +
+      '<label>' + (val ? "Sahi reading (photo dekh kar)" : "Meter reading (km) - photo dekh kar bharein") + '</label><div class="row"><input id="ph-r" type="number" inputmode="numeric" value="' + esc(val || "") + '"><button class="btn small" id="ph-s" style="flex:none;padding:12px 18px">Save</button></div>' + deep;
+    b.querySelectorAll("[data-c]").forEach(c => c.onclick = () => { b.querySelector("#ph-r").value = c.dataset.c; });
+    b.querySelector("#ph-s").onclick = async () => {
+      const n = parseInt(b.querySelector("#ph-r").value, 10);
+      if (!(n > 0)) { toast("Reading likhein"); return; }
+      try { await saveOdo(n, "adm"); toast("Reading save ho gayi"); drawOdo(n, "adm"); } catch (er) { toast(msg(er)); }
+    };
+    const d = b.querySelector("#ph-deep"); if (d) d.onclick = () => runOcr(true);
+  };
+  const runOcr = async manual => {
+    if (!img || !A.ocrImage) return;
+    const b = box(); if (b) b.innerHTML = '<div class="muted">🔍 Photo se reading padh raha hu (deep OCR)...</div>';
+    try {
+      const [lo, hi] = await expectRange(p.u, day, end ? "end" : "start");
+      const r = JSON.parse(await nat("ocrImage", img, String(lo), String(hi)));
+      if (r.sure && r.value > 0) {
+        if (!cur || src !== "ocr" || manual) { await saveOdo(r.value, "ocr"); }
+        drawOdo(r.value, "ocr", lo >= 0 ? "pichli readings se match" : "");
+      } else {
+        const why = {not_in_range: "Photo mein jo number mila wo pichli readings se match nahi karta.", two_numbers: "Photo mein do number mile, pakka nahi keh sakte.", no_number: "Photo mein reading nahi dikhi.", weak: "Reading saaf nahi dikhi."}[r.why] || "Reading pakki nahi padh paya.";
+        drawOdo(cur, src, why + (r.cands && r.cands.length ? " Shayad inmein se ek:" : ""), r.cands || []);
+      }
+    } catch (er) { drawOdo(cur, src, msg(er)); }
+  };
+  if (cur && src === "ocr") drawOdo(cur, "ocr");
+  else drawOdo(cur, src, !A.ocrImage ? "Photo se apne aap padhne ke liye is phone pe app update karo (v1.6)." : "");
   if (p.la) s.querySelector("#ph-map").onclick = () => {
     closeSheet(); setTab("live");
     if (photoMarker) map.removeLayer(photoMarker);
     photoMarker = L.circleMarker([p.la, p.lo], {radius: 9, color: "#C62828", fillOpacity: .9}).bindTooltip("📷 " + p.n + " " + hm(p.t), {permanent: true}).addTo(map);
     setTimeout(() => map.setView([p.la, p.lo], 17), 120);
   };
-  s.querySelector("#ph-s").onclick = async () => {
-    const n = parseInt(s.querySelector("#ph-r").value, 10);
-    if (!(n > 0)) { toast("Reading likhein"); return; }
-    try { const up = {}; up[end ? "e" : "s"] = n; await change("PATCH", "odo/" + day + "/" + p.u, up, "Meter reading " + (end ? "end" : "start") + ": " + p.n + " " + day.slice(8) + "-" + day.slice(5, 7) + " = " + n); logOdo[p.u] = Object.assign(logOdo[p.u] || {}, up); toast("Reading save ho gayi"); }
-    catch (er) { toast(msg(er)); }
-  };
   try {
-    const img = await api("GET", "photoimg/" + day + "/" + id);
-    const box = s.querySelector("#ph-img");
-    if (img && /^[A-Za-z0-9+\/=]+$/.test(img)) box.innerHTML = '<img alt="Meter photo" src="data:image/jpeg;base64,' + img + '" style="width:100%;border-radius:10px;display:block">';
-    else box.textContent = "Photo nahi mili";
+    const im = await api("GET", "photoimg/" + day + "/" + id);
+    const pb = s.querySelector("#ph-img");
+    if (im && /^[A-Za-z0-9+\/=]+$/.test(im)) { img = im; pb.innerHTML = '<img alt="Meter photo" src="data:image/jpeg;base64,' + im + '" style="width:100%;border-radius:10px;display:block">'; if (!cur) runOcr(false); }
+    else pb.textContent = "Photo nahi mili";
   } catch (er) { s.querySelector("#ph-img").textContent = msg(er); }
 };
+/** Range a driver's reading should be in, from his readings of the 20 days before (same rule as on the phone). */
+async function expectRange(uid, day, kind) {
+  const from = dayKey(Date.parse(day + "T12:00:00Z") - 20 * 86400000);
+  const q = "orderBy=" + encodeURIComponent('"$key"') + "&startAt=" + encodeURIComponent('"' + from + '"') + "&endAt=" + encodeURIComponent('"' + day + '"');
+  const [d0, o0] = await Promise.all([api("GET", "daily", null, q), api("GET", "odo", null, q)]);
+  const rows = {};
+  Object.keys(Object.assign({}, d0 || {}, o0 || {})).forEach(dk => { const m = odoMerge(((d0 || {})[dk] || {})[uid] || {}, ((o0 || {})[dk] || {})[uid] || {}); if (m.s || m.e) rows[dk] = m; });
+  if (kind === "end" && rows[day] && rows[day].s) return [rows[day].s, rows[day].s + 800];
+  const prev = Object.keys(rows).filter(dk => dk < day).sort().pop();
+  if (!prev) return [-1, -1];
+  const last = rows[prev].e || rows[prev].s, n = Math.max(1, Math.min(60, Math.round((Date.parse(day) - Date.parse(prev)) / 86400000)));
+  return kind === "end" ? [last, last + 800 * n] : [Math.max(0, last - 1), last + 150 + 300 * n];
+}
 $("#lg-date").onchange = loadLog; $("#lg-drv").onchange = loadLog;
 $("#lg-route").onclick = () => { const id = $("#lg-drv").value; if (!id) { toast("Pehle driver chuno"); return; } const d = $("#lg-date").value; setTab("live"); showRoute(id, d); };
 
@@ -938,15 +1105,16 @@ async function loadReport() {
     const d = d0 || {}, odo = o0 || {};
     const by = {}; reportRows = [];
     Object.keys(d).sort().forEach(day => Object.entries(d[day]).forEach(([uid, r0]) => {
-      const od = (odo[day] || {})[uid] || {};
-      const r = Object.assign({}, r0, {os: od.s || r0.os, oe: od.e || r0.oe});
+      const mo = odoMerge(r0, (odo[day] || {})[uid] || {});
+      const r = Object.assign({}, r0, {os: mo.s, oe: mo.e, ss: mo.ss, se: mo.se});
       const name = (users[uid] && users[uid].name) || r.n || uid;
       const veh = (users[uid] && users[uid].vehicle) || r.v || "";
       const key = name.toLowerCase();
       const okm = r.os && r.oe && r.oe >= r.os ? r.oe - r.os : null;
       (by[key] = by[key] || {name, veh, days: 0, km: 0, okm: 0, rows: []});
       by[key].days++; by[key].km += r.km || 0; by[key].okm += okm || 0; by[key].rows.push([day, r, okm]);
-      reportRows.push([day, name, veh, hm(r.f), hm(r.l), (r.km || 0).toFixed(1), r.os || "", r.oe || "", okm == null ? "" : okm]);
+      const SRC = {ocr: "Photo (auto)", drv: "Driver ne likha", adm: "Admin"};
+      reportRows.push([day, name, veh, hm(r.f), hm(r.l), (r.km || 0).toFixed(1), r.os || "", r.oe || "", okm == null ? "" : okm, r.os ? SRC[r.ss] || "" : "", r.oe ? SRC[r.se] || "" : ""]);
     }));
     const ids = Object.keys(by).sort();
     if (!ids.length) { $("#rp-out").innerHTML = '<div class="card muted">Is mahine ka data nahi</div>'; return; }
@@ -954,15 +1122,51 @@ async function loadReport() {
       ids.map(id => "<tr><td>" + esc(by[id].name) + (by[id].veh ? "<br><span class='muted'>" + esc(by[id].veh) + "</span>" : "") + '</td><td class="n">' + by[id].days + '</td><td class="n">' + by[id].km.toFixed(1) + '</td><td class="n">' + (by[id].okm || "-") + "</td></tr>").join("") + "</table></div></div>";
     ids.forEach(id => {
       h += '<div class="card"><h2>' + esc(by[id].name) + '</h2><div class="tw"><table><tr><th>Date</th><th>Start</th><th>Last</th><th>GPS km</th><th>Odo</th><th>Odo km</th></tr>' +
-        by[id].rows.map(([day, r, okm]) => "<tr><td>" + day.slice(8) + "-" + day.slice(5, 7) + "</td><td>" + hm(r.f) + "</td><td>" + hm(r.l) + '</td><td class="n">' + (r.km || 0).toFixed(1) + '</td><td class="n">' + (r.os || "-") + " → " + (r.oe || "-") + '</td><td class="n">' + (okm == null ? "-" : okm) + "</td></tr>").join("") + "</table></div></div>";
+        by[id].rows.map(([day, r, okm]) => "<tr><td>" + day.slice(8) + "-" + day.slice(5, 7) + "</td><td>" + hm(r.f) + "</td><td>" + hm(r.l) + '</td><td class="n">' + (r.km || 0).toFixed(1) + '</td><td class="n">' + odoCell(r.os, r.ss) + " → " + odoCell(r.oe, r.se) + '</td><td class="n">' + (okm == null ? "-" : okm) + "</td></tr>").join("") + "</table></div></div>";
     });
     $("#rp-out").innerHTML = h;
   } catch (e) { $("#rp-out").innerHTML = '<div class="card err">' + esc(msg(e)) + "</div>"; }
 }
+const odoCell = (v, src) => !v ? "-" : src === "drv" ? '<span class="rd">' + v + "</span>" : String(v);
 $("#rp-month").onchange = loadReport;
+/** Reads the meter photos of the month that have no reading yet (on this phone, deep OCR) and saves the sure ones. */
+$("#rp-ocr").onclick = async () => {
+  if (!A.ocrImage) { toast("Iske liye is phone pe app update chahiye (v1.6). Settings → Abhi update check karo.", 5000); return; }
+  const m = $("#rp-month").value; if (!m) return;
+  const btn = $("#rp-ocr"); btn.disabled = true;
+  try {
+    const q = "orderBy=" + encodeURIComponent('"$key"') + "&startAt=" + encodeURIComponent('"' + m + '-01"') + "&endAt=" + encodeURIComponent('"' + m + '-31"');
+    const [p0, d0, o0] = await Promise.all([api("GET", "photos", null, q), api("GET", "daily", null, q), api("GET", "odo", null, q)]);
+    // per driver per day: the first start photo and the last end photo
+    const want = {};
+    Object.entries(p0 || {}).forEach(([day, ps]) => Object.entries(ps || {}).forEach(([id, p]) => {
+      const k = day + "|" + p.u + "|" + (p.k === "end" ? "e" : "s"), w = want[k];
+      if (!w || (p.k === "end" ? p.t > w.p.t : p.t < w.p.t)) want[k] = {day, id, p};
+    }));
+    const todo = Object.values(want).filter(w => { const mo = odoMerge(((d0 || {})[w.day] || {})[w.p.u] || {}, ((o0 || {})[w.day] || {})[w.p.u] || {}); const f = w.p.k === "end" ? "e" : "s"; return !mo[f] || mo["s" + f] === "drv"; })
+      .sort((a, b) => a.p.t - b.p.t);
+    if (!todo.length) { toast("Sab photos ki reading pehle se hai"); return; }
+    let ok = 0, n = 0;
+    for (const w of todo) {
+      n++; btn.textContent = "🔍 Padh raha hu " + n + " / " + todo.length + "...";
+      try {
+        const im = await api("GET", "photoimg/" + w.day + "/" + w.id); if (!im) continue;
+        const end = w.p.k === "end", [lo, hi] = await expectRange(w.p.u, w.day, end ? "end" : "start");
+        const r = JSON.parse(await nat("ocrImage", im, String(lo), String(hi)));
+        if (!(r.sure && r.value > 0)) continue;
+        const up = {}; up[end ? "e" : "s"] = r.value; up[end ? "se" : "ss"] = "ocr";
+        await change("PATCH", "odo/" + w.day + "/" + w.p.u, up, "Meter reading " + (end ? "end" : "start") + " (photo se, OCR): " + w.p.n + " " + w.day.slice(8) + "-" + w.day.slice(5, 7) + " = " + r.value);
+        ok++;
+      } catch (e) {}
+    }
+    toast("✓ " + ok + " / " + todo.length + " photos se reading mil gayi. Baaki Log mein photo dekh kar bharein.", 6000);
+    loadReport();
+  } catch (e) { toast(msg(e)); }
+  finally { btn.disabled = false; btn.textContent = "🔍 Photos se missing readings bharo"; }
+};
 $("#rp-share").onclick = () => {
   if (!reportRows.length) { toast("Is mahine ka data nahi"); return; }
-  const csv = [["Date", "Driver", "Vehicle", "Duty start", "Last update", "Km (GPS)", "Odometer start", "Odometer end", "Km (odometer)"]].concat(reportRows).map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(",")).join("\r\n");
+  const csv = [["Date", "Driver", "Vehicle", "Duty start", "Last update", "Km (GPS)", "Odometer start", "Odometer end", "Km (odometer)", "Odometer start - kisne", "Odometer end - kisne"]].concat(reportRows).map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(",")).join("\r\n");
   A.shareCsv("Vehicle_km_" + $("#rp-month").value + ".csv", csv);
 };
 
