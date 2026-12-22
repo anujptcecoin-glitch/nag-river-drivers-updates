@@ -158,10 +158,10 @@ nav.tabs .tb{position:absolute;top:3px;right:14%;min-width:18px;padding:0 5px;bo
         <div class="big" style="color:var(--ok)">Duty ON</div>
         <div class="muted" id="d-since"></div>
         <div id="d-last" style="margin-top:6px;font-weight:600"></div>
+        <div id="d-car" style="margin-top:6px"></div>
       </div>
       <button class="bigact" data-a="pickup"><i>🧍</i><span>PICKUP<small>kisko pick kiya</small></span></button>
       <button class="bigact" data-a="drop"><i>🏁</i><span>DROP<small>kisko drop kiya</small></span></button>
-      <button class="bigact" data-a="with"><i>🚗</i><span>KISKE SAATH<small>abhi gaadi mein kaun hai</small></span></button>
       <button class="dutybtn off" id="d-end" style="margin-top:22px;padding:16px;font-size:18px">DUTY END</button>
     </div>
     <button class="bigact" id="d-chat" style="margin-top:14px"><i>💬</i><span>MESSAGES<span id="d-chatn"></span><small>Arshi / Diksha madam se baat karo</small></span></button>
@@ -220,6 +220,8 @@ nav.tabs .tb{position:absolute;top:3px;right:14%;min-width:18px;padding:0 5px;bo
         </div>
         <button class="btn" id="pl-save">Jagah save karo</button>
         <div class="list" id="pl-list" style="margin-top:10px"></div>
+        <button class="btn sec" id="pl-find" style="margin-top:12px">📍 Naye stops dhoondo (pichle 7 din)</button>
+        <div class="list" id="pl-new"></div>
       </div>
       <div class="card">
         <h2>Reporting</h2>
@@ -229,7 +231,7 @@ nav.tabs .tb{position:absolute;top:3px;right:14%;min-width:18px;padding:0 5px;bo
         </div>
         <label>Duty auto end (raat, ghante)</label>
         <select id="cf-end"><option>20</option><option>21</option><option selected>22</option><option>23</option></select>
-        <label>Staff naam (driver ki Pickup / Drop / Kiske saath list, har line pe ek)</label>
+        <label>Staff naam (driver ki Pickup / Drop list, har line pe ek)</label>
         <textarea id="cf-staff" placeholder="Abu sir&#10;Sabir sir&#10;Khushal sir"></textarea>
         <label>Driver "Call karo" button (Messages mein) - naam aur mobile</label>
         <div class="row"><input id="cf-cname" placeholder="Arshi madam"><input id="cf-cphone" type="tel" placeholder="98xxxxxxxx"></div>
@@ -468,7 +470,7 @@ async function sendChat(did, text, fromDriver) {
 function chatSheet(did, asDriver) {
   const u = asDriver ? {name: "Office"} : users[did] || {};
   const x = asDriver ? null : live[did];
-  const quick = asDriver ? ["OK", "Aa raha hu", "10 min mein pahunchunga", "Pahunch gaya", "Traffic mein hu", "Mujhe call karo"]
+  const quick = asDriver ? ["OK", "Aa raha hu", "10 min mein pahunchunga", "15-20 min late aaunga", "Pahunch gaya", "Traffic mein hu", "Mujhe call karo"]
     : ["Prozone aa jao", "Office aa jao", "NMC aa jao", "Mujhe call karo", "Abhi kahan ho? Update do"];
   const s = sheet("<h3>💬 " + esc(asDriver ? "Messages (Arshi / Diksha madam)" : u.name + " - messages") + "</h3>" +
     (!asDriver && !(x && x.d) ? '<div class="alert w">Duty OFF hai. Driver ko notification thodi der mein ya app kholne par milega.</div>' : "") +
@@ -519,7 +521,7 @@ function chatSheet(did, asDriver) {
 // ================================================================ DRIVER
 let cfg = {};
 try { cfg = JSON.parse(localStorage.cfg || "{}"); } catch (e) {}
-function loadCfg() { api("GET", "config").then(c => { cfg = c || {}; localStorage.cfg = JSON.stringify(cfg); }).catch(() => {}); }
+function loadCfg() { api("GET", "config").then(c => { cfg = c || {}; localStorage.cfg = JSON.stringify(cfg); }).catch(() => {}); loadLearn(); }
 function setDriverHeader() {
   $("#d-name").firstChild.textContent = S.name || "Driver";
   $("#d-veh").textContent = S.vehicle || "";
@@ -552,7 +554,7 @@ window.onNativeResume = () => {
   if (!$("#v-driver").classList.contains("hidden")) { renderDriver(); loadCfg(); nat("checkMsg").then(renderDriver).catch(() => {}); driverBadge(); }
   if (!$("#v-admin").classList.contains("hidden")) { renderUpd(); if (tab === "live") loadLive(); if (tab === "settings") renderSettings(); }
 };
-window.onDutyChanged = on => { renderDriver(); toast(on ? "Duty ON ✓" : "Duty band ho gayi"); };
+window.onDutyChanged = on => { localStorage.removeItem(carKey()); renderDriver(); toast(on ? "Duty ON ✓" : "Duty band ho gayi"); };
 window.onDutyError = e => { if (e === "LOCATION_DENIED") toast("Location permission ke bina duty start nahi hogi. Location allow karein.", 5000); else toast("Duty start nahi hui: " + e, 5000); renderDriver(); };
 
 // One-time phone setup: a few big steps after the first login, then a clean screen.
@@ -603,7 +605,9 @@ function renderDriver() {
   $("#d-on").classList.toggle("hidden", !on);
   if (on) {
     $("#d-since").textContent = "Start " + hm(st.startedAt) + (st.place ? "  ·  📍 " + st.place : "");
-    $("#d-last").textContent = st.status && !/^Duty/.test(st.status) ? st.status : "";
+    $("#d-last").textContent = st.status && !/^(Duty|Pickup|Drop)/.test(st.status) ? st.status : "";
+    const car = carNow();
+    $("#d-car").textContent = car.length ? "🧍 Gaadi mein: " + car.join(", ") : "";
   }
   $("#d-wait").textContent = st.waiting > 6 || (st.photos && !on) ? "Net nahi hai. Updates / photo net aane par apne aap chale jayenge." : "";
   const m = st.msg;
@@ -615,6 +619,8 @@ function renderDriver() {
   if (!st.location) c = ["", "Location permission nahi hai", "Allow", "openAppSettings"];
   else if (!st.gps) c = ["", "Phone ka Location (GPS) band hai", "Chalu karo", "openLocationSettings"];
   else if (on && st.fixT && Date.now() - st.fixT > 5 * 60000) c = ["", "Location nahi mil rahi. Phone ka Location on rakhein.", "", ""];
+  else if (st.apkAvail > st.apkVer && !st.canInstall) c = ["", "App ka naya version aaya hai. Update ke liye permission do.", "Allow", "askInstall"];
+  else if (st.apkAvail > st.apkVer && !on) c = ["", "App ka naya version tayyar hai.", "Update karo", "updateNow"];
   const h = c ? '<div class="check ' + c[0] + '"><span>' + esc(c[1]) + "</span>" + (c[2] ? '<button class="btn small" data-fix="' + c[3] + '">' + c[2] + "</button>" : "") + (c[4] ? '<button class="btn small sec" data-fix="' + c[4] + '">Ho gaya</button>' : "") + "</div>" : "";
   if ($("#d-checks").dataset.h !== h) { $("#d-checks").dataset.h = h; $("#d-checks").innerHTML = h; }
 }
@@ -648,7 +654,16 @@ const KN = k => k === "end" ? "End" : "Start";
 const fmtN = n => n ? Number(n).toLocaleString("en-IN") : "-";
 window.onOdoBusy = () => toast("📷 Meter ki reading padh raha hu...", 6000);
 window.onOdoRead = (kind, v) => { toast("✓ Meter reading " + KN(kind) + ": " + v + " km (photo se)", 4500); A.vibrate && A.vibrate(); renderDriver(); };
-window.onOdoAsk = (kind, key, j) => { let r = {}; try { r = JSON.parse(j || "{}"); } catch (e) {} odoAsk(kind, key || "", null, "unread", null, (r.suggest || []).slice(0, 3)); };
+window.onOdoAsk = (kind, key, j) => {
+  let r = {}, lo = -1, hi = -1; try { r = JSON.parse(j || "{}"); } catch (e) {}
+  try { [lo, hi] = JSON.parse(A.odoRange(kind)); } catch (e) {}
+  // this vehicle's learnt digit mix-ups first, then the phone's own guesses
+  const g = lo >= 0 ? learntGuesses(myLearn, [r.value || ""].concat(r.suggest || []), lo, hi) : [];
+  (r.suggest || []).forEach(v => { if (!g.includes(+v)) g.push(+v); });
+  odoAsk(kind, key || "", null, "unread", null, g.filter(v => v > 0).slice(0, 3));
+};
+let myLearn = {}; try { myLearn = JSON.parse(localStorage.learn || "{}"); } catch (e) {}
+function loadLearn() { if (S.uid) api("GET", "learn/" + learnKey(S.uid, S.vehicle || "")).then(l => { myLearn = l || {}; localStorage.learn = JSON.stringify(myLearn); }).catch(() => {}); }
 /** Driver types a reading. day: null = today (or yyyy-mm-dd of an earlier day). why: unread / nophoto / missing. */
 function odoAsk(kind, key, day, why, onDone, guesses) {
   const ph = why === "unread" && A.lastPhoto ? A.lastPhoto() : "";
@@ -751,13 +766,26 @@ $("#d-menu").onclick = () => {
 };
 
 const ACT = {pickup: "Pickup", drop: "Drop", with: "Kiske saath", breakdown: "Gaadi problem"};
+// Who is in the car now, kept on the phone for the day: a pickup adds the person, a drop takes them off.
+const carKey = () => "car_" + dayKey(Date.now());
+const carNow = () => { try { return JSON.parse(localStorage[carKey()] || "[]"); } catch (e) { return []; } };
+function carUpdate(a, name) {
+  let c = carNow();
+  if (a === "pickup" && !c.includes(name)) c.push(name);
+  if (a === "drop") c = c.filter(x => x !== name);
+  localStorage[carKey()] = JSON.stringify(c);
+}
 function pickSheet(a) {
-  const bd = a === "breakdown";
-  const opts = bd ? ["Puncture", "Gaadi start nahi ho rahi", "Accident", "Service / Garage"] : (cfg.staff || []).filter(Boolean);
-  const s = sheet("<h3>" + ACT[a] + (bd ? "" : " - kaun?") + "</h3>" + opts.map(o => '<button class="pick">' + esc(o) + "</button>").join("") +
+  const bd = a === "breakdown", inCar = bd ? [] : carNow();
+  const staff = bd ? ["Puncture", "Gaadi start nahi ho rahi", "Accident", "Service / Garage"] : (cfg.staff || []).filter(Boolean);
+  const btn = o => '<button class="pick">' + esc(o) + "</button>";
+  const list = a === "drop" && inCar.length ? '<div class="muted">Gaadi mein</div>' + inCar.map(btn).join("") + '<div class="muted" style="margin-top:12px">Baaki log</div>' + staff.filter(o => !inCar.includes(o)).map(btn).join("")
+    : (a === "pickup" ? staff.filter(o => !inCar.includes(o)) : staff).map(btn).join("");
+  const s = sheet("<h3>" + ACT[a] + (bd ? "" : " - kaun?") + "</h3>" + list +
     '<div class="row" style="margin-top:12px"><input id="x-note" placeholder="' + (bd ? "Aur kuch? Likho" : "Aur koi? Naam likho") + '"><button class="btn small" id="x-send" style="flex:none;padding:12px 18px">Bhejo</button></div>');
   const send = async note => {
     closeSheet();
+    if (!bd) carUpdate(a, note);
     try { const r = await nat("event", a, note); toast(r === "sent" ? "✓ " + ACT[a] + " - " + note : "Save hua, net aane par jayega"); }
     catch (er) { toast("Save hua, net aane par jayega"); }
     renderDriver();
@@ -778,6 +806,7 @@ function startAdmin() {
     map = L.map("map", {zoomControl: true}).setView([21.1458, 79.0882], 12);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "&copy; OpenStreetMap"}).addTo(map);
   }
+  loadLatest();
   $("#lg-date").value = dayKey(Date.now());
   $("#rp-month").value = dayKey(Date.now()).slice(0, 7);
   const st = JSON.parse(A.status());
@@ -826,6 +855,38 @@ const COL = {g: "#1E8E3E", o: "#C77700", r: "#C62828", x: "#8A9897"};
 const initials = n => String(n || "?").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
 
 let todayEvents = {}, todayDaily = {};
+/** Who is in a driver's car, from the day's events: pickup adds, drop takes off ("with" from older apps sets it). */
+function carOf(uid, evs) {
+  let c = [];
+  Object.values(evs || {}).filter(e => e.u === uid).sort((a, b) => a.t - b.t).forEach(e => {
+    if (/^duty_/.test(e.y)) c = [];
+    else if (e.y === "pickup" && e.x && !c.includes(e.x)) c.push(e.x);
+    else if (e.y === "drop") c = c.filter(z => z !== e.x);
+    else if (e.y === "with" && e.x) c = [e.x];
+  });
+  return c;
+}
+/** GPS jitter at the edge of a place makes quick out-and-in (or in-and-out) entries. An arrive and a leave at the same
+ *  place less than 4 minutes apart are both dropped: first the quick out-and-in pairs, so the real arrival time stays. */
+function cleanVisits(list) {
+  const gone = new Set();
+  const pass = (first, second) => {
+    const last = {};
+    list.filter(e => (e.y === "arrive" || e.y === "leave") && !gone.has(e)).sort((a, b) => a.t - b.t).forEach(e => {
+      const k = e.u + "|" + e.pl, p = last[k];
+      if (p && p.y === first && e.y === second && e.t - p.t < 4 * 60000) { gone.add(p); gone.add(e); last[k] = null; return; }
+      last[k] = e;
+    });
+  };
+  pass("leave", "arrive"); pass("arrive", "leave");
+  return list.filter(e => !gone.has(e));
+}
+const UPDATES = "https://raw.githubusercontent.com/anujptcecoin-glitch/nag-river-drivers-updates/main/";
+let latestApk = "";
+function loadLatest() { fetch(UPDATES + "version.json?t=" + Date.now()).then(r => r.json()).then(v => { latestApk = v.apkName || ""; }).catch(() => {}); }
+const verLess = (a, b) => { const x = String(a || "0").split(".").map(Number), y = String(b || "0").split(".").map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
+const newestApk = () => verLess(latestApk, S.version) ? S.version : latestApk;
+const oldApp = x => x && x.ver && newestApk() && verLess(String(x.ver).split("/")[0], newestApk()) ? String(x.ver).split("/")[0] : "";
 async function loadLive() {
   if (tab !== "live" || $("#v-admin").classList.contains("hidden")) return;
   try {
@@ -851,7 +912,7 @@ function renderLive() {
   const sunday = new Date(now + IST).getUTCDay() === 0;
   // alerts
   const al = [];
-  const evs = Object.values(todayEvents).sort((a, b) => b.t - a.t);
+  const evs = cleanVisits(Object.values(todayEvents)).sort((a, b) => b.t - a.t);
   evs.filter(e => e.y === "breakdown" && now - e.t < 3 * 3600000).forEach(e => al.push(["", "⚠️ " + e.n + ": Gaadi problem" + (e.x ? " - " + e.x : "") + " (" + hm(e.t) + ")"]));
   const rt = config.reportTime || "09:00";
   const rtMs = Date.parse(today + "T" + rt + ":00+05:30");
@@ -865,6 +926,7 @@ function renderLive() {
       if (arr && arr.t > rtMs + 5 * 60000) al.push(["w", u.name + " " + rpName + " late pahuncha: " + hm(arr.t)]);
     }
     if (m && !m.a && dayKey(m.t) === today && now - m.t > 10 * 60000) al.push(["w", u.name + " ne message abhi tak nahi dekha (" + hm(m.t) + ")"]);
+    if (oldApp(x)) al.push(["w", u.name + " ka app purana hai (" + oldApp(x) + ", naya " + newestApk() + "). Driver ke phone mein Menu → App update check karo → Allow. Na ho to naya app install karwao."]);
   });
   drivers.forEach(([id, u]) => { const c = chats[id] || [], n = unread(id); if (n) { const m = c.filter(z => z.d).slice(-1)[0]; al.unshift(["w", "💬 " + u.name + ": " + (m ? m.x + " (" + hm(m.t) + ")" : "naya message") + (n > 1 ? " +" + (n - 1) + " aur" : ""), id]); } });
   $("#a-alerts").innerHTML = al.map(a => '<div class="alert ' + a[0] + '"' + (a[2] ? ' data-chat="' + a[2] + '" style="cursor:pointer"' : "") + ">" + esc(a[1]) + (a[2] ? " <b>Kholo ›</b>" : "") + "</div>").join("");
@@ -885,9 +947,10 @@ function renderLive() {
     const state = !x ? "Abhi tak koi data nahi" : x.d ? (c === "g" ? "Duty ON" : "Duty ON - signal nahi") : "Duty OFF";
     html += '<div class="drv" data-id="' + id + '"><span class="dot ' + c + '"></span><div class="b"><div class="n">' + esc(u.name) + (u.vehicle ? ' <span class="pill">' + esc(u.vehicle) + "</span>" : "") + "</div>" +
       "<small>" + state + (x && x.pl ? " · 📍 " + esc(x.pl) : "") + (x && x.d && x.sp > 5 ? " · " + x.sp + " km/h" : "") + "</small>" +
-      (x && x.st ? "<small>" + esc(x.st) + (x.stt ? " (" + hm(x.stt) + ")" : "") + "</small>" : "") +
+      (x && x.st && !(/^(Pickup|Drop)/.test(x.st) && carOf(id, todayEvents).length) ? "<small>" + esc(x.st) + (x.stt ? " (" + hm(x.stt) + ")" : "") + "</small>" : "") +
       "<small>Last update " + (x ? ago(x.s) + " pehle" : "-") + (x && x.b >= 0 ? " · 🔋" + x.b + "%" : "") + (x && x.g === false ? " · GPS OFF" : "") + "</small>" +
-      "<small>Aaj " + (dk.km || 0) + " km" + (dk.f ? " · start " + hm(dk.f) : "") + "</small>" +
+      (carOf(id, todayEvents).length && x && x.d ? "<small>🧍 Gaadi mein: " + esc(carOf(id, todayEvents).join(", ")) + "</small>" : "") +
+      "<small>Aaj " + (dk.km || 0) + " km" + (dk.f ? " · start " + hm(dk.f) : "") + (oldApp(x) ? ' · <span class="rd">purana app ' + esc(oldApp(x)) + "</span>" : "") + "</small>" +
       (unread(id) ? '<small style="color:var(--bad);font-weight:700">💬 ' + unread(id) + " naya message</small>" : "") + (m && dayKey(m.t) === today ? "<small>✉ " + esc(m.x) + " · " + (m.a ? "✓ dekha " + hm(m.a) : "abhi nahi dekha") + "</small>" : "") + "</div>" +
       '<div class="bt"><button class="btn small sec" data-route="' + id + '">Route</button><button class="btn small sec" data-msg="' + id + '">Msg</button><button class="btn small sec" data-more="' + id + '">⋯</button></div></div>';
   });
@@ -958,7 +1021,9 @@ $("#a-share").onclick = () => {
     else {
       const parts = [];
       if (x.pl) parts.push("At " + x.pl);
-      if (x.st && !/^(Duty|At |Left )/.test(x.st) && Date.now() - (x.stt || 0) < 3 * 3600000) parts.push(x.st);
+      const car = carOf(id, todayEvents);
+      if (car.length) parts.push("gaadi mein " + car.join(", "));
+      else if (x.st && !/^(Duty|At |Left |Pickup|Drop)/.test(x.st) && Date.now() - (x.stt || 0) < 3 * 3600000) parts.push(x.st);
       st = parts.join(", ") || "On duty";
       if (Date.now() - (x.s || 0) > 10 * 60000) st += " (last update " + ago(x.s) + " pehle)";
     }
@@ -999,7 +1064,7 @@ async function loadLog() {
   try {
     const [ev, ph, od, dl] = await Promise.all([api("GET", "events/" + day), api("GET", "photos/" + day), api("GET", "odo/" + day), api("GET", "daily/" + day)]);
     logPhotos = ph || {}; logOdo = od || {}; logDaily = dl || {};
-    const list = Object.values(ev || {}).concat(Object.entries(logPhotos).map(([id, p]) => Object.assign({y: "photo", id}, p)))
+    const list = cleanVisits(Object.values(ev || {})).concat(Object.entries(logPhotos).map(([id, p]) => Object.assign({y: "photo", id}, p)))
       .filter(e => !f || e.u === f).sort((a, b) => a.t - b.t);
     $("#lg-list").innerHTML = list.length ? list.map(e => '<div class="item"><span class="t">' + hm(e.t) + '</span><span class="b"><b>' + esc(e.n) + "</b> " +
       (e.y === "photo" ? "📷 Meter photo (" + (e.k === "end" ? "Duty end" : "Duty start") + ")" + (e.r ? ' <span class="' + (e.rs === "drv" ? "rd" : "") + '">' + e.r + "</span>" : "") : e.y === "odo" && /driver ne likha/.test(e.x || "") ? '<span class="rd">' + esc(label(e)) + "</span>" : esc(label(e))) + (e.v ? "<small>" + esc(e.v) + "</small>" : "") + "</span>" +
@@ -1011,42 +1076,113 @@ function nearPlace(la, lo) {
   Object.values(places).forEach(p => { const d = L.latLng(la, lo).distanceTo(L.latLng(p.la, p.lo)); if (d <= (p.r || 150) + 60) best = p.n; });
   return best;
 }
-$("#lg-list").onclick = async e => {
+$("#lg-list").onclick = e => {
   const b = e.target.closest("[data-ph]"); if (!b) return;
   const id = b.dataset.ph, p = logPhotos[id], day = $("#lg-date").value || dayKey(Date.now());
-  if (!p) return;
+  if (p) photoSheet(day, id, p, {daily: logDaily[p.u], odo: logOdo[p.u]}, () => { logOdo[p.u] = null; });
+};
+
+// ---------------------------------------------------------------- OCR learning (each vehicle's meter)
+// The app learns every vehicle's meter from what the office does with its readings:
+//  "Sahi hai ✓" on a photo reading = the OCR was right; a corrected reading = which digit it misreads as which.
+// A new vehicle's photo readings wait for the office's "Sahi hai ✓" until TRUST of them in a row were right.
+// Learnt digit mix-ups (for example 5 read for 6) come first in the guesses shown to the driver and the office.
+const TRUST = 5;
+const learnKey = (uid, veh) => { const v = String(veh != null ? veh : (users[uid] || {}).vehicle || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase(); return v ? "v_" + v : "u_" + uid; };
+let learnAll = null;
+async function getLearnAll() { if (!learnAll) { try { learnAll = (await api("GET", "learn")) || {}; } catch (e) { learnAll = {}; } } return learnAll; }
+const learnOf = uid => (learnAll || {})[learnKey(uid)] || (learnAll || {})["u_" + uid] || {};
+const needsConfirm = (uid, src, confirmed) => src === "ocr" && !confirmed && (learnOf(uid).ok || 0) < TRUST;
+/** Digits that differ between what the OCR read and the true reading (same length, at most 2 digits), as "5>6". */
+function digitFixes(read, truth) {
+  const a = String(read), b = String(truth), out = [];
+  if (!(+read > 0) || a.length !== b.length) return out;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) out.push(a[i] + ">" + b[i]);
+  return out.length <= 2 ? out : [];
+}
+async function learnFrom(uid, ocrVal, truth) {
+  if (!(+ocrVal > 0) || !(+truth > 0)) return;
+  await getLearnAll();
+  const k = learnKey(uid), L = Object.assign({}, learnOf(uid));
+  L.n = (L.n || 0) + 1; L.dg = String(truth).length; L.t = Date.now();
+  if (+ocrVal === +truth) L.ok = (L.ok || 0) + 1;
+  else { L.ok = 0; L.bad = (L.bad || 0) + 1; L.fix = Object.assign({}, L.fix || {}); digitFixes(ocrVal, truth).forEach(f => { L.fix[f] = (L.fix[f] || 0) + 1; }); }
+  learnAll[k] = L;
+  try { await api("PUT", "learn/" + k, L); } catch (e) {}
+}
+/** Readings the learnt digit mix-ups turn the OCR's number into, that fit the expected range: best first. */
+function learntGuesses(L, nums, lo, hi) {
+  const fx = Object.entries((L && L.fix) || {}).sort((a, b) => b[1] - a[1]), out = [];
+  const fits = v => lo < 0 || (v >= lo && v <= hi);
+  nums.map(n => String(n).replace(/\D/g, "")).filter(Boolean).forEach(s => {
+    if (fits(+s) && !out.includes(+s)) out.push(+s);
+    fx.forEach(([f]) => {
+      const [x, y] = f.split(">");
+      for (let i = 0; i < s.length; i++) if (s[i] === x) { const v = +(s.slice(0, i) + y + s.slice(i + 1)); if (fits(v) && !out.includes(v)) out.push(v); }
+    });
+  });
+  return out;
+}
+
+/** One meter photo: its reading, and for the office (admin or master): confirm it, correct it, or type it.
+ *  Every change is written to the record (the master can take it back) and teaches the OCR about that vehicle. */
+async function photoSheet(day, id, p, ctx, onChange) {
+  ctx = ctx || {};
   const end = p.k === "end", f = end ? "e" : "s";
-  const mo = odoMerge(logDaily[p.u] || {}, logOdo[p.u] || {}), cur = mo[f] || "", src = mo["s" + f] || "";
-  const pl = p.la ? nearPlace(p.la, p.lo) : "";
-  const s = sheet("<h3>📷 " + esc(p.n) + " · " + (end ? "Duty end" : "Duty start") + " · " + hm(p.t) + '</h3><div id="ph-img" class="muted">Photo load ho rahi hai...</div>' +
-    '<p style="margin:10px 0 0">' + (p.la ? "📍 " + (pl ? "<b>" + esc(pl) + "</b> · " : "") + p.la.toFixed(5) + ", " + p.lo.toFixed(5) + (p.ac ? " (±" + p.ac + " m)" : "") : "📍 Location nahi mili") + "</p>" +
+  const s = sheet("<h3>📷 " + esc(p.n) + " · " + day.slice(8) + "-" + day.slice(5, 7) + " · " + (end ? "Duty end" : "Duty start") + " · " + hm(p.t) + '</h3><div id="ph-img" class="muted">Photo load ho rahi hai...</div>' +
+    '<p style="margin:10px 0 0">' + (p.la ? "📍 " + (nearPlace(p.la, p.lo) ? "<b>" + esc(nearPlace(p.la, p.lo)) + "</b> · " : "") + p.la.toFixed(5) + ", " + p.lo.toFixed(5) + (p.ac ? " (±" + p.ac + " m)" : "") : "📍 Location nahi mili") + "</p>" +
     (p.la ? '<button class="btn sec" id="ph-map" style="margin-top:8px">Map pe dekho</button>' : "") +
-    '<div class="card" style="margin:12px 0 0;padding:12px"><div id="ph-odo"></div></div>');
-  let img = null;
-  const box = () => s.querySelector("#ph-odo");
-  const saveOdo = async (n, how) => {
-    const up = {}; up[f] = n; up["s" + f] = how;
-    await change("PATCH", "odo/" + day + "/" + p.u, up, "Meter reading " + (end ? "end" : "start") + (how === "ocr" ? " (photo se, OCR)" : "") + ": " + p.n + " " + day.slice(8) + "-" + day.slice(5, 7) + " = " + n);
-    logOdo[p.u] = Object.assign(logOdo[p.u] || {}, up);
+    '<div class="card" style="margin:12px 0 0;padding:12px"><div id="ph-odo" class="muted">...</div></div>');
+  if (p.la) s.querySelector("#ph-map").onclick = () => {
+    closeSheet(); setTab("live");
+    if (photoMarker) map.removeLayer(photoMarker);
+    photoMarker = L.circleMarker([p.la, p.lo], {radius: 9, color: "#C62828", fillOpacity: .9}).bindTooltip("📷 " + p.n + " " + hm(p.t), {permanent: true}).addTo(map);
+    setTimeout(() => map.setView([p.la, p.lo], 17), 120);
   };
+  try {
+    const [dl, od] = await Promise.all([ctx.daily ? ctx.daily : api("GET", "daily/" + day + "/" + p.u), ctx.odo ? ctx.odo : api("GET", "odo/" + day + "/" + p.u), getLearnAll()]);
+    ctx.daily = dl || {}; ctx.odo = od || {};
+  } catch (e) { ctx.daily = ctx.daily || {}; ctx.odo = ctx.odo || {}; }
+  const mo = odoMerge(ctx.daily, ctx.odo);
+  let cur = mo[f] || "", src = mo["s" + f] || "", okd = !!ctx.odo["c" + f];
+  let img = null, ocrSeen = src === "ocr" ? +cur : 0; // the number the OCR found in this photo, to learn from the office's answer
+  const box = () => s.querySelector("#ph-odo");
+  const dd = day.slice(8) + "-" + day.slice(5, 7);
+  const write = async (up, desc) => {
+    await change("PATCH", "odo/" + day + "/" + p.u, up, desc);
+    Object.assign(ctx.odo, up);
+    if (onChange) onChange();
+  };
+  const saveOdo = (n, how) => { const up = {}; up[f] = n; up["s" + f] = how; up["c" + f] = null; return write(up, "Meter reading " + (end ? "end" : "start") + (how === "ocr" ? " (photo se, OCR)" : "") + ": " + p.n + " " + dd + " = " + n); };
   const drawOdo = (val, how, note, cands) => {
     const b = box(); if (!b) return;
+    b.classList.remove("muted");
     const deep = A.ocrImage ? '<button class="btn small sec" id="ph-deep" style="margin-top:8px">🔍 Deep OCR (photo dobara padho)</button>' : "";
     if (val && how === "ocr") {
-      b.innerHTML = '<div class="muted">Meter reading (km)</div><div style="font-size:24px;font-weight:800">' + val + '</div><div class="muted">✓ Photo se apne aap padhi gayi' + (note ? " · " + esc(note) : "") + "</div>" +
-        (isMaster() ? '<button class="btn small sec" id="ph-edit" style="margin-top:8px">Galat hai? Badlo (sirf Master)</button>' : "");
-      const ed = b.querySelector("#ph-edit"); if (ed) ed.onclick = () => drawOdo(val, "adm-edit");
+      const need = needsConfirm(p.u, "ocr", okd), L0 = learnOf(p.u);
+      b.innerHTML = '<div class="muted">Meter reading (km)</div><div style="font-size:24px;font-weight:800">' + val + "</div>" +
+        '<div class="muted">' + (okd ? "✓ Photo se padhi · office ne confirm ki" : need ? "⏳ Photo se padhi · confirm baaki (is gaadi ki " + (L0.ok || 0) + "/" + TRUST + " sahi readings ho chuki)" : "✓ Photo se apne aap padhi gayi") + (note ? " · " + esc(note) : "") + "</div>" +
+        '<div class="row" style="margin-top:8px">' + (!okd ? '<button class="btn small" id="ph-ok" style="margin-top:0">✓ Sahi hai</button>' : "") + '<button class="btn small sec" id="ph-edit" style="margin-top:0">' + (okd ? "Galat hai? Badlo" : "Badlo") + "</button></div>";
+      const ok = b.querySelector("#ph-ok");
+      if (ok) ok.onclick = async () => {
+        ok.disabled = true;
+        try { const up = {}; up[f] = +val; up["s" + f] = "ocr"; up["c" + f] = 1; await write(up, "Meter reading confirm (photo se sahi): " + p.n + " " + dd + " = " + val); await learnFrom(p.u, val, val); okd = true; toast("✓ Confirm ho gaya"); drawOdo(val, "ocr"); }
+        catch (er) { ok.disabled = false; toast(msg(er)); }
+      };
+      b.querySelector("#ph-edit").onclick = () => { ocrSeen = +val; drawOdo(val, "adm-edit"); };
       return;
     }
-    b.innerHTML = (val ? '<div class="muted">Meter reading (km)</div><div style="font-size:24px;font-weight:800" class="' + (how === "drv" ? "rd" : "") + '">' + val + '</div><div class="muted">' + (how === "drv" ? '<span class="rd">Driver ne khud likhi</span> (photo se nahi padhi gayi)' : how === "adm" ? "Admin ne likhi" : "") + "</div>" : "") +
+    const L0 = learnOf(p.u);
+    b.innerHTML = (val ? '<div class="muted">Meter reading (km)</div><div style="font-size:24px;font-weight:800" class="' + (how === "drv" ? "rd" : "") + '">' + val + '</div><div class="muted">' + (how === "drv" ? '<span class="rd">Driver ne khud likhi</span> (photo se nahi padhi gayi)' : how === "adm" ? "Office ne likhi" : how === "adm-edit" ? "Photo se padhi gayi thi. Sahi reading likho:" : "") + "</div>" : "") +
       (note ? '<div class="muted" style="margin-top:6px">' + esc(note) + "</div>" : "") +
       (cands && cands.length ? '<div class="chips">' + cands.map(c => '<button class="chip" data-c="' + c + '">' + c + "</button>").join("") + "</div>" : "") +
-      '<label>' + (val ? "Sahi reading (photo dekh kar)" : "Meter reading (km) - photo dekh kar bharein") + '</label><div class="row"><input id="ph-r" type="number" inputmode="numeric" value="' + esc(val || "") + '"><button class="btn small" id="ph-s" style="flex:none;padding:12px 18px">Save</button></div>' + deep;
+      '<label>' + (val ? "Sahi reading (photo dekh kar)" : "Meter reading (km) - photo dekh kar bharein") + '</label><div class="row"><input id="ph-r" type="number" inputmode="numeric" value="' + esc(val || "") + '"><button class="btn small" id="ph-s" style="flex:none;padding:12px 18px">Save</button></div>' + deep +
+      (L0.n ? '<div class="muted" style="margin-top:8px;font-size:12px">Is gaadi ka meter: ' + L0.n + " readings se seekha" + (L0.fix && Object.keys(L0.fix).length ? " · OCR ki galtiyan: " + esc(Object.entries(L0.fix).map(([k, v]) => k.replace(">", " ko ") + " padhta hai (" + v + ")").join(", ")) : "") + "</div>" : "");
     b.querySelectorAll("[data-c]").forEach(c => c.onclick = () => { b.querySelector("#ph-r").value = c.dataset.c; });
     b.querySelector("#ph-s").onclick = async () => {
       const n = parseInt(b.querySelector("#ph-r").value, 10);
-      if (!(n > 0)) { toast("Reading likhein"); return; }
-      try { await saveOdo(n, "adm"); toast("Reading save ho gayi"); drawOdo(n, "adm"); } catch (er) { toast(msg(er)); }
+      if (!(n > 0)) { toast("Reading likho"); return; }
+      try { await saveOdo(n, "adm"); if (ocrSeen) await learnFrom(p.u, ocrSeen, n); toast("Reading save ho gayi"); cur = n; src = "adm"; drawOdo(n, "adm"); } catch (er) { toast(msg(er)); }
     };
     const d = b.querySelector("#ph-deep"); if (d) d.onclick = () => runOcr(true);
   };
@@ -1056,30 +1192,27 @@ $("#lg-list").onclick = async e => {
     try {
       const [lo, hi, dg] = await expectRange(p.u, day, end ? "end" : "start");
       const r = JSON.parse(await nat("ocrImage", img, String(lo), String(hi), String(dg)));
+      if (r.value > 0) ocrSeen = +r.value;
+      const L0 = learnOf(p.u), lg = learntGuesses(L0, [r.value].concat(r.cands || []), lo, hi);
       if (r.sure && r.value > 0) {
-        if (!cur || src !== "ocr" || manual) { await saveOdo(r.value, "ocr"); }
+        if (!cur || src !== "ocr" || manual) { await saveOdo(r.value, "ocr"); cur = r.value; src = "ocr"; okd = false; }
         drawOdo(r.value, "ocr", lo >= 0 ? "pichli readings se match" : "");
       } else {
         const why = {not_in_range: "Photo mein jo number mila wo pichli readings se match nahi karta.", two_numbers: "Photo mein do number mile, pakka nahi keh sakte.", no_number: "Photo mein reading nahi dikhi.", weak: "Reading saaf nahi dikhi."}[r.why] || "Reading pakki nahi padh paya.";
-        drawOdo(cur, src, why + (r.cands && r.cands.length ? " Shayad inmein se ek:" : ""), r.cands || []);
+        const cands = lg.concat((r.cands || []).map(c => +String(c).replace(/\D/g, "")).filter(c => c > 0 && !lg.includes(c))).slice(0, 5);
+        drawOdo(cur, src, why + (cands.length ? " Shayad inmein se ek:" : ""), cands);
       }
     } catch (er) { drawOdo(cur, src, msg(er)); }
   };
   if (cur && src === "ocr") drawOdo(cur, "ocr");
-  else drawOdo(cur, src, !A.ocrImage ? "Photo se apne aap padhne ke liye is phone pe app update karo (v1.6)." : "");
-  if (p.la) s.querySelector("#ph-map").onclick = () => {
-    closeSheet(); setTab("live");
-    if (photoMarker) map.removeLayer(photoMarker);
-    photoMarker = L.circleMarker([p.la, p.lo], {radius: 9, color: "#C62828", fillOpacity: .9}).bindTooltip("📷 " + p.n + " " + hm(p.t), {permanent: true}).addTo(map);
-    setTimeout(() => map.setView([p.la, p.lo], 17), 120);
-  };
+  else drawOdo(cur, src, !A.ocrImage ? "Photo se apne aap padhne ke liye is phone pe app update karo (v1.7)." : "");
   try {
     const im = await api("GET", "photoimg/" + day + "/" + id);
-    const pb = s.querySelector("#ph-img");
+    const pb = s.querySelector("#ph-img"); if (!pb) return;
     if (im && /^[A-Za-z0-9+\/=]+$/.test(im)) { img = im; pb.innerHTML = '<img alt="Meter photo" src="data:image/jpeg;base64,' + im + '" style="width:100%;border-radius:10px;display:block">'; if (!cur) runOcr(false); }
     else pb.textContent = "Photo nahi mili";
-  } catch (er) { s.querySelector("#ph-img").textContent = msg(er); }
-};
+  } catch (er) { const pb = s.querySelector("#ph-img"); if (pb) pb.textContent = msg(er); }
+}
 /** Range a driver's reading should be in, from his readings of the 20 days before (same rule as on the phone). */
 async function expectRange(uid, day, kind) {
   const from = dayKey(Date.parse(day + "T12:00:00Z") - 20 * 86400000);
@@ -1105,12 +1238,15 @@ async function loadReport() {
   $("#rp-out").innerHTML = '<div class="card muted">Load ho raha hai...</div>';
   try {
     const q = "orderBy=" + encodeURIComponent('"$key"') + "&startAt=" + encodeURIComponent('"' + m + '-01"') + "&endAt=" + encodeURIComponent('"' + m + '-31"');
-    const [d0, o0] = await Promise.all([api("GET", "daily", null, q), api("GET", "odo", null, q)]);
+    const [d0, o0] = await Promise.all([api("GET", "daily", null, q), api("GET", "odo", null, q), getLearnAll()]);
     const d = d0 || {}, odo = o0 || {};
-    const by = {}; reportRows = [];
+    const by = {}; reportRows = []; rpConfirm = [];
     Object.keys(d).sort().forEach(day => Object.entries(d[day]).forEach(([uid, r0]) => {
       const mo = odoMerge(r0, (odo[day] || {})[uid] || {});
-      const r = Object.assign({}, r0, {os: mo.s, oe: mo.e, ss: mo.ss, se: mo.se});
+      const oc = (odo[day] || {})[uid] || {};
+      const r = Object.assign({}, r0, {os: mo.s, oe: mo.e, ss: mo.ss, se: mo.se, cs: needsConfirm(uid, mo.ss, oc.cs), ce: needsConfirm(uid, mo.se, oc.ce)});
+      if (r.os && r.cs) rpConfirm.push({day, uid, k: "start", v: r.os, n: r.n});
+      if (r.oe && r.ce) rpConfirm.push({day, uid, k: "end", v: r.oe, n: r.n});
       const name = (users[uid] && users[uid].name) || r.n || uid;
       const veh = (users[uid] && users[uid].vehicle) || r.v || "";
       const key = name.toLowerCase();
@@ -1122,16 +1258,34 @@ async function loadReport() {
     }));
     const ids = Object.keys(by).sort();
     if (!ids.length) { $("#rp-out").innerHTML = '<div class="card muted">Is mahine ka data nahi</div>'; return; }
-    let h = '<div class="card"><h2>Summary ' + esc(m) + '</h2><div class="tw"><table><tr><th>Driver</th><th>Din</th><th>GPS km</th><th>Odo km</th></tr>' +
+    let h = (rpConfirm.length ? '<div class="alert w" id="rp-conf" style="cursor:pointer">⏳ ' + rpConfirm.length + " photo readings confirm baaki hain (nayi gaadi ka meter seekh raha hai). <b>Kholo ›</b></div>" : "") +
+      '<div class="card"><h2>Summary ' + esc(m) + '</h2><div class="tw"><table><tr><th>Driver</th><th>Din</th><th>GPS km</th><th>Odo km</th></tr>' +
       ids.map(id => "<tr><td>" + esc(by[id].name) + (by[id].veh ? "<br><span class='muted'>" + esc(by[id].veh) + "</span>" : "") + '</td><td class="n">' + by[id].days + '</td><td class="n">' + by[id].km.toFixed(1) + '</td><td class="n">' + (by[id].okm || "-") + "</td></tr>").join("") + "</table></div></div>";
     ids.forEach(id => {
       h += '<div class="card"><h2>' + esc(by[id].name) + '</h2><div class="tw"><table><tr><th>Date</th><th>Start</th><th>Last</th><th>GPS km</th><th>Odo</th><th>Odo km</th></tr>' +
-        by[id].rows.map(([day, r, okm]) => "<tr><td>" + day.slice(8) + "-" + day.slice(5, 7) + "</td><td>" + hm(r.f) + "</td><td>" + hm(r.l) + '</td><td class="n">' + (r.km || 0).toFixed(1) + '</td><td class="n">' + odoCell(r.os, r.ss) + " → " + odoCell(r.oe, r.se) + '</td><td class="n">' + (okm == null ? "-" : okm) + "</td></tr>").join("") + "</table></div></div>";
+        by[id].rows.map(([day, r, okm]) => "<tr><td>" + day.slice(8) + "-" + day.slice(5, 7) + "</td><td>" + hm(r.f) + "</td><td>" + hm(r.l) + '</td><td class="n">' + (r.km || 0).toFixed(1) + '</td><td class="n">' + odoCell(r.os, r.ss, r.cs) + " → " + odoCell(r.oe, r.se, r.ce) + '</td><td class="n">' + (okm == null ? "-" : okm) + "</td></tr>").join("") + "</table></div></div>";
     });
-    $("#rp-out").innerHTML = h;
+    $("#rp-out").innerHTML = h + (rpConfirm.length ? '<p class="muted">⏳ = photo se padhi, office ka "Sahi hai ✓" baaki.</p>' : "");
   } catch (e) { $("#rp-out").innerHTML = '<div class="card err">' + esc(msg(e)) + "</div>"; }
 }
-const odoCell = (v, src) => !v ? "-" : src === "drv" ? '<span class="rd">' + v + "</span>" : String(v);
+let rpConfirm = [];
+const odoCell = (v, src, wait) => !v ? "-" : src === "drv" ? '<span class="rd">' + v + "</span>" : String(v) + (wait ? "⏳" : "");
+/** Photo readings of a new vehicle that wait for the office's "Sahi hai ✓": one list, each opens its photo. */
+$("#rp-out").addEventListener("click", async e => {
+  if (!e.target.closest("#rp-conf")) return;
+  const m = $("#rp-month").value;
+  const q = "orderBy=" + encodeURIComponent('"$key"') + "&startAt=" + encodeURIComponent('"' + m + '-01"') + "&endAt=" + encodeURIComponent('"' + m + '-31"');
+  let ph = {};
+  try { ph = (await api("GET", "photos", null, q)) || {}; } catch (er) { toast(msg(er)); return; }
+  const photoOf = w => { let best = null; Object.entries(ph[w.day] || {}).forEach(([id, p]) => { if (p.u === w.uid && (p.k === "end") === (w.k === "end") && (!best || (w.k === "end" ? p.t > best[1].t : p.t < best[1].t))) best = [id, p]; }); return best; };
+  const s = sheet("<h3>⏳ Photo readings confirm karo</h3><p class=\"muted\" style=\"margin-top:0\">Photo dekho. Reading sahi ho to \"Sahi hai ✓\", galat ho to sahi likho. Har gaadi ki " + TRUST + " readings lagatar sahi aane par uski readings apne aap pakki maani jayengi.</p>" +
+    rpConfirm.map((w, i) => '<div class="item"><span class="b"><b>' + esc((users[w.uid] || {}).name || w.n || "") + "</b> " + w.day.slice(8) + "-" + w.day.slice(5, 7) + " · " + (w.k === "end" ? "End" : "Start") + " <b>" + w.v + '</b></span><button class="btn small sec" data-cf="' + i + '">Photo dekho</button></div>').join(""));
+  s.querySelectorAll("[data-cf]").forEach(b => b.onclick = () => {
+    const w = rpConfirm[+b.dataset.cf], x = photoOf(w);
+    if (!x) { toast("Is reading ki photo nahi mili"); return; }
+    photoSheet(w.day, x[0], x[1], null, () => setTimeout(loadReport, 300));
+  });
+});
 $("#rp-month").onchange = loadReport;
 /** Reads the meter photos of the month that have no reading yet (on this phone, deep OCR) and saves the sure ones. */
 $("#rp-ocr").onclick = async () => {
@@ -1267,6 +1421,53 @@ $("#ad-add").onclick = () => {
 
 // ---------------------------------------------------------------- settings
 let pickLL = null;
+/** Places where a car stood 10+ minutes in the last 7 days that are not saved yet, from the GPS route.
+ *  Stops within 200 m of each other are one place. The office names one and it is saved like any other place. */
+let newStops = [];
+$("#pl-find").onclick = async () => {
+  const btn = $("#pl-find"); btn.disabled = true; btn.textContent = "Dhoondh raha hu...";
+  try {
+    const days = []; for (let i = 0; i < 7; i++) days.push(dayKey(Date.now() - i * 86400000));
+    const known = Object.values(places);
+    const far = (la, lo, p, r) => L.latLng(la, lo).distanceTo(L.latLng(p.la, p.lo)) > r;
+    const stops = [];
+    await Promise.all(activeDrivers().flatMap(([uid, u]) => days.map(async day => {
+      let t; try { t = await api("GET", "track/" + uid + "/" + day); } catch (e) { return; }
+      const pts = Object.values(t || {}).filter(p => p && p.la && p.t).sort((a, b) => a.t - b.t);
+      let g = [];
+      const close = () => {
+        if (g.length >= 2 && g[g.length - 1].t - g[0].t >= 10 * 60000) {
+          const la = g.reduce((s, p) => s + p.la, 0) / g.length, lo = g.reduce((s, p) => s + p.lo, 0) / g.length;
+          if (known.every(p => far(la, lo, p, (p.r || 150) + 100))) stops.push({la, lo, t0: g[0].t, t1: g[g.length - 1].t, n: u.name});
+        }
+        g = [];
+      };
+      pts.forEach(p => { if (g.length && far(p.la, p.lo, g[0], 120)) close(); g.push(p); });
+      close();
+    })));
+    const groups = [];
+    stops.forEach(s => {
+      const gr = groups.find(x => !far(s.la, s.lo, x, 200));
+      if (gr) { gr.v.push(s); gr.min += (s.t1 - s.t0) / 60000; } else groups.push({la: s.la, lo: s.lo, v: [s], min: (s.t1 - s.t0) / 60000});
+    });
+    newStops = groups.sort((a, b) => b.v.length - a.v.length || b.min - a.min).slice(0, 15);
+    $("#pl-new").innerHTML = newStops.length ? '<p class="muted">Yahan gaadi 10+ minute ruki thi. Jagah pehchaan ke naam do, phir yahan ka aana-jaana bhi apne aap record hoga.</p>' + newStops.map((g, i) => {
+      const last = g.v.sort((a, b) => b.t0 - a.t0)[0], who = [...new Set(g.v.map(s => s.n))].join(", ");
+      return '<div class="item" style="flex-wrap:wrap"><span class="b"><b>' + g.v.length + " baar · " + Math.round(g.min) + " min</b><small>" + esc(who) + " · last " + dm(last.t0) + " · " + g.la.toFixed(5) + ", " + g.lo.toFixed(5) + "</small></span>" +
+        '<button class="btn small sec" data-sgo="' + i + '">Map</button><div class="row" style="width:100%;margin-top:6px"><input placeholder="Jagah ka naam" data-sn="' + i + '"><button class="btn small" data-ssave="' + i + '" style="flex:none">Save</button></div></div>';
+    }).join("") : '<div class="muted">Pichle 7 din mein koi naya stop nahi mila</div>';
+  } catch (e) { toast(msg(e)); }
+  btn.disabled = false; btn.textContent = "📍 Naye stops dhoondo (pichle 7 din)";
+};
+$("#pl-new").onclick = async e => {
+  const go = e.target.dataset.sgo, sv = e.target.dataset.ssave;
+  if (go != null) { const g = newStops[+go]; if (pmap) { pmap.setView([g.la, g.lo], 17); pickLL = L.latLng(g.la, g.lo); if (pmarker) pmarker.setLatLng(pickLL); else pmarker = L.marker(pickLL).addTo(pmap); $("#pmap").scrollIntoView({behavior: "smooth"}); } }
+  if (sv != null) {
+    const g = newStops[+sv], n = ($("#pl-new").querySelector('[data-sn="' + sv + '"]').value || "").trim();
+    if (!n) { toast("Jagah ka naam daalo"); return; }
+    if (await savePlace(n, g.la, g.lo, 150)) { e.target.closest(".item").remove(); renderSettings(); }
+  }
+};
 function renderSettings() {
   if (!pmap) {
     pmap = L.map("pmap").setView([21.1458, 79.0882], 12);
