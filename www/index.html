@@ -199,7 +199,7 @@ nav.tabs .tb{position:absolute;top:3px;right:14%;min-width:18px;padding:0 5px;bo
       <div class="card">
         <label>Month</label>
         <input type="month" id="rp-month">
-        <button class="btn" id="rp-xlsx">📗 Poori report banao (Excel + meter photos)</button>
+        <button class="btn" id="rp-xlsx">📤 Report banao (Excel / PDF sign sheet)</button>
         <button class="btn sec" id="rp-share">Sirf km list (CSV) share karo</button>
         <button class="btn sec" id="rp-ocr">🔍 Photos se missing readings bharo</button>
         <p class="muted">GPS km phone se gine gaye hain (approx). Odometer readings meter photo se apne aap padhi jati hain. Jo photo se nahi padhi gayi, wo driver ne likhi hai (<span class="rd">laal</span>) ya admin ne Log mein bhari hai. Vendor bill se milane ke liye.</p>
@@ -249,6 +249,13 @@ nav.tabs .tb{position:absolute;top:3px;right:14%;min-width:18px;padding:0 5px;bo
         <div class="muted" id="up-info"></div>
         <button class="btn sec" id="up-check">Abhi update check karo</button>
         <button class="btn hidden" id="up-allow">Apne aap update hone do (Allow)</button>
+      </div>
+      <div class="card hidden" id="st-card">
+        <h2>Server ki jagah (sirf Master)</h2>
+        <p class="muted" style="margin-top:0">Purana data hatakar server pe jagah khali karo. Sabse zyada jagah photos leti hain. Pehle dekho kitna hai, backup lo, phir hatao.</p>
+        <div class="row"><div><label>Kab se (khali = shuru se)</label><input type="date" id="st-from"></div><div><label>Kab tak</label><input type="date" id="st-to"></div></div>
+        <button class="btn sec" id="st-check">Jagah check karo</button>
+        <div id="st-out"></div>
       </div>
       <div class="card hidden" id="hist-card">
         <h2>Badlav ka record (sirf Master)</h2>
@@ -1212,7 +1219,7 @@ async function photoSheet(day, id, p, ctx, onChange) {
     const im = await api("GET", "photoimg/" + day + "/" + id);
     const pb = s.querySelector("#ph-img"); if (!pb) return;
     if (im && /^[A-Za-z0-9+\/=]+$/.test(im)) { img = im; pb.innerHTML = '<img alt="Meter photo" src="data:image/jpeg;base64,' + im + '" style="width:100%;border-radius:10px;display:block">'; if (!cur) runOcr(false); }
-    else pb.textContent = "Photo nahi mili";
+    else pb.textContent = p.gone ? "Ye photo server se hata di gayi hai (jagah khali karne ke liye)." : "Photo nahi mili";
   } catch (er) { const pb = s.querySelector("#ph-img"); if (pb) pb.textContent = msg(er); }
 }
 /** Range a driver's reading should be in, from his readings of the 20 days before (same rule as on the phone). */
@@ -1330,26 +1337,35 @@ $("#rp-share").onclick = () => {
   A.shareCsv("Vehicle_km_" + $("#rp-month").value + ".csv", csv);
 };
 
-// ---------------------------------------------------------------- monthly report (Excel with the meter photos)
-// One .xlsx made on the phone: Summary, Daily, Meter photos, Movement log. It can be sent by mail / WhatsApp or kept in Drive.
+// ---------------------------------------------------------------- report for any dates (Excel with the meter photos, PDF to sign)
+// One .xlsx made on the phone: Summary, a sheet for each driver, Daily, Meter photos, Movement log. It can be sent by mail / WhatsApp or kept in Drive.
 const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
-/** files: [[name, Uint8Array or string]]. Stored without compression (photos are compressed already). Returns parts. */
-function zipParts(files) {
+/** Raw deflate, where this phone's browser has it; null otherwise (the file is then stored as it is). */
+async function deflate(b) {
+  try {
+    const cs = new CompressionStream("deflate-raw"), w = cs.writable.getWriter();
+    w.write(b).catch(() => {}); w.close().catch(() => {});
+    return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+  } catch (e) { return null; }
+}
+/** files: [[name, Uint8Array or string]]. Text is compressed, photos are stored as they are. Returns parts. */
+async function zipParts(files) {
   const enc = new TextEncoder(), parts = [], dir = []; let at = 0;
   const push = b => { parts.push(b); at += b.length; };
-  files.forEach(([name, data]) => {
-    const nm = enc.encode(name), b = typeof data === "string" ? enc.encode(data) : data, crc = crc32(b), off = at;
+  for (const [name, data] of files) {
+    const nm = enc.encode(name), raw = typeof data === "string" ? enc.encode(data) : data, crc = crc32(raw), off = at;
+    const z = raw.length > 300 && !/\.jpg$/.test(name) ? await deflate(raw) : null, b = z && z.length < raw.length ? z : raw;
     const head = (sig, central) => {
       const h = new DataView(new ArrayBuffer(central ? 46 : 30)); let p = 0;
       const u16 = v => { h.setUint16(p, v, true); p += 2; }, u32 = v => { h.setUint32(p, v, true); p += 4; };
-      u32(sig); if (central) u16(20); u16(20); u16(0x0800); u16(0); u16(0); u16(0x21); u32(crc); u32(b.length); u32(b.length); u16(nm.length); u16(0);
+      u32(sig); if (central) u16(20); u16(20); u16(0x0800); u16(b === raw ? 0 : 8); u16(0); u16(0x21); u32(crc); u32(b.length); u32(raw.length); u16(nm.length); u16(0);
       if (central) { u16(0); u16(0); u16(0); u32(0); u32(off); }
       return new Uint8Array(h.buffer);
     };
     push(head(0x04034b50, false)); push(nm); push(b);
     dir.push([head(0x02014b50, true), nm]);
-  });
+  }
   const start = at; dir.forEach(([h, nm]) => { push(h); push(nm); });
   const e = new DataView(new ArrayBuffer(22));
   e.setUint32(0, 0x06054b50, true); e.setUint16(8, dir.length, true); e.setUint16(10, dir.length, true); e.setUint32(12, at - start, true); e.setUint32(16, start, true);
@@ -1369,57 +1385,74 @@ function jpegSize(b) {
   return [4, 3];
 }
 // cell styles, in the order of <cellXfs> below
-const XS = {plain: 0, title: 1, head: 2, text: 3, int: 4, dec: 5, red: 6, note: 7, totT: 8, totI: 9, totD: 10, date: 11, mid: 12};
+const XS = {plain: 0, title: 1, head: 2, text: 3, int: 4, dec: 5, red: 6, note: 7, totT: 8, totI: 9, totD: 10, date: 11, mid: 12, cardL: 13, cardV: 14, cardD: 15, offT: 16, offD: 17, link: 18, sub: 19, info: 20, infoL: 21, line: 22, sign: 23, warn: 24, dt: 25, geo: 26};
 const xesc = s => String(s == null ? "" : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const colName = n => { let s = ""; for (n++; n; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
 const xdate = day => Math.round(Date.parse(day + "T00:00:00Z") / 86400000) + 25569;
-/** sheets: [{name, widths, rows: [{h, c: [[value, style] or null]}], freeze, filter, merge, images: [{row, col, data}]}] */
-function xlsxParts(sheets) {
+const shRef = n => "'" + n.replace(/'/g, "''") + "'";
+/** One column chart: a value for each date of one sheet. ch: {title, sheet, from, to (rows), cat, val (columns), cats, vals} */
+function chartXml(ch) {
+  const ref = c => xesc(shRef(ch.sheet) + "!$" + c + "$" + ch.from + ":$" + c + "$" + ch.to), pts = a => '<c:ptCount val="' + a.length + '"/>' + a.map((v, i) => typeof v === "number" ? '<c:pt idx="' + i + '"><c:v>' + v + "</c:v></c:pt>" : "").join("");
+  const ink = (z, c, b) => '<a:defRPr sz="' + z + '" b="' + (b || 0) + '"><a:solidFill><a:srgbClr val="' + c + '"/></a:solidFill></a:defRPr>', tx = '<c:txPr><a:bodyPr/><a:p><a:pPr>' + ink(800, "5F6F6D") + '</a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>', ln = c => '<c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="' + c + '"/></a:solidFill></a:ln></c:spPr>';
+  return '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:pPr>' + ink(1100, "1C2B2A", 1) + '</a:pPr><a:r><a:rPr lang="en-US" sz="1100" b="1"><a:solidFill><a:srgbClr val="1C2B2A"/></a:solidFill></a:rPr><a:t>' + xesc(ch.title) + '</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/><c:plotArea><c:layout/><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>Meter km</c:v></c:tx><c:spPr><a:solidFill><a:srgbClr val="0A6C74"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/><c:cat><c:numRef><c:f>' + ref(ch.cat) + '</c:f><c:numCache><c:formatCode>d</c:formatCode>' + pts(ch.cats) + '</c:numCache></c:numRef></c:cat><c:val><c:numRef><c:f>' + ref(ch.val) + '</c:f><c:numCache><c:formatCode>General</c:formatCode>' + pts(ch.vals) + '</c:numCache></c:numRef></c:val></c:ser><c:gapWidth val="60"/><c:axId val="1001"/><c:axId val="1002"/></c:barChart><c:catAx><c:axId val="1001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:numFmt formatCode="' + (ch.vals.length > 31 ? "d\\-mmm" : "d") + '" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>' + ln("9AA8A6") + tx + '<c:crossAx val="1002"/><c:crosses val="autoZero"/><c:auto val="0"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="1"/></c:catAx><c:valAx><c:axId val="1002"/><c:scaling><c:orientation val="minMax"/><c:min val="0"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines>' + ln("E3E8E7") + '</c:majorGridlines><c:numFmt formatCode="#,##0" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>' + tx + '<c:crossAx val="1001"/><c:crosses val="autoZero"/></c:valAx></c:plotArea><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="6350"><a:solidFill><a:srgbClr val="D5DDDC"/></a:solidFill></a:ln></c:spPr></c:chartSpace>';
+}
+/** sheets: [{name, widths, rows: [{h, c: [[value, style, formula] or null]}], freeze, filter, merge, links: [[cell, sheet]], onePage, images: [{row, col, data, w, h}], charts}] */
+async function xlsxParts(sheets) {
   const files = [], types = [], NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
   const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", PK = "http://schemas.openxmlformats.org/package/2006/";
-  let img = 0;
+  let img = 0, chartNo = 0; const media = {}, lastCol = s => s.cols || s.rows.reduce((m, r) => Math.max(m, r.c.length), 0), rowsOf = s => s.rows.length + (s.more ? s.more.count : 0);
   sheets.forEach((s, si) => {
-    const n = si + 1, last = Math.max(...s.rows.map(r => r.c.length));
-    const pics = s.images || [];
+    const n = si + 1, last = lastCol(s);
+    const pics = s.images || [], charts = s.charts || [];
     files.push(["xl/worksheets/sheet" + n + ".xml", X + "<worksheet " + NS + '><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"' + (si ? "" : ' tabSelected="1"') + ">" +
       (s.freeze ? '<pane ySplit="' + s.freeze + '" topLeftCell="A' + (s.freeze + 1) + '" activePane="bottomLeft" state="frozen"/>' : "") + "</sheetView></sheetViews><cols>" +
       s.widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join("") + "</cols><sheetData>" +
       s.rows.map((r, ri) => '<row r="' + (ri + 1) + '"' + (r.h ? ' ht="' + r.h + '" customHeight="1"' : "") + ">" + r.c.map((c, ci) => {
         if (!c) return "";
         const at = '<c r="' + colName(ci) + (ri + 1) + '" s="' + (c[1] || 0) + '"', v = c[0];
+        if (c[2]) return at + (typeof v === "number" ? "" : ' t="str"') + "><f>" + xesc(c[2]) + "</f><v>" + xesc(v) + "</v></c>";
         return v === "" || v == null ? at + "/>" : typeof v === "number" ? at + "><v>" + v + "</v></c>" : at + ' t="inlineStr"><is><t xml:space="preserve">' + xesc(v) + "</t></is></c>";
-      }).join("") + "</row>").join("") + "</sheetData>" +
-      (s.filter ? '<autoFilter ref="A' + s.freeze + ":" + colName(last - 1) + s.rows.length + '"/>' : "") +
+      }).join("") + "</row>").join("") + (s.more ? s.more.xml(s.rows.length + 1) : "") + "</sheetData>" +
+      (s.filter ? '<autoFilter ref="A' + s.freeze + ":" + colName(last - 1) + rowsOf(s) + '"/>' : "") +
       (s.merge && s.merge.length ? '<mergeCells count="' + s.merge.length + '">' + s.merge.map(m => '<mergeCell ref="' + m + '"/>').join("") + "</mergeCells>" : "") +
-      '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
-      (pics.length ? '<drawing r:id="rId1"/>' : "") + "</worksheet>"]);
+      (s.links && s.links.length ? "<hyperlinks>" + s.links.map(l => '<hyperlink ref="' + l[0] + '" location="' + xesc(shRef(l[1]) + "!A1") + '" display="' + xesc(l[1]) + '"/>').join("") + "</hyperlinks>" : "") +
+      '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="' + (s.onePage && !s.wide ? "portrait" : "landscape") + '" fitToWidth="1" fitToHeight="' + (s.onePage || 0) + '"/>' +
+      (pics.length || charts.length ? '<drawing r:id="rId1"/>' : "") + "</worksheet>"]);
     types.push(["/xl/worksheets/sheet" + n + ".xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"]);
-    if (!pics.length) return;
+    if (!pics.length && !charts.length) return;
     files.push(["xl/worksheets/_rels/sheet" + n + ".xml.rels", X + '<Relationships xmlns="' + PK + 'relationships"><Relationship Id="rId1" Type="' + REL + '/drawing" Target="../drawings/drawing' + n + '.xml"/></Relationships>']);
     types.push(["/xl/drawings/drawing" + n + ".xml", "application/vnd.openxmlformats-officedocument.drawing+xml"]);
     let dr = "", rl = "";
     pics.forEach((p, k) => {
-      const f = "image" + (++img) + ".jpg", [w0, h0] = jpegSize(p.data), z = Math.min(p.w / w0, p.h / h0), w = Math.round(w0 * z * 9525), h = Math.round(h0 * z * 9525);
-      files.push(["xl/media/" + f, p.data]);
+      const old = p.key && media[p.key], f = old || "image" + (++img) + ".jpg", [w0, h0] = jpegSize(p.data), z = Math.min(p.w / w0, p.h / h0), w = Math.round(w0 * z * 9525), h = Math.round(h0 * z * 9525);
+      if (!old) { files.push(["xl/media/" + f, p.data]); if (p.key) media[p.key] = f; }
       rl += '<Relationship Id="rId' + (k + 1) + '" Type="' + REL + '/image" Target="../media/' + f + '"/>';
       dr += "<xdr:oneCellAnchor><xdr:from><xdr:col>" + p.col + "</xdr:col><xdr:colOff>47625</xdr:colOff><xdr:row>" + p.row + '</xdr:row><xdr:rowOff>47625</xdr:rowOff></xdr:from><xdr:ext cx="' + w + '" cy="' + h + '"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="' + (k + 2) + '" name="Meter ' + (k + 1) + '"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId' + (k + 1) + '"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + w + '" cy="' + h + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>';
+    });
+    charts.forEach((ch, k) => {
+      const f = "chart" + (++chartNo) + ".xml", id = "rIdC" + (k + 1);
+      files.push(["xl/charts/" + f, X + chartXml(ch)]); types.push(["/xl/charts/" + f, "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"]);
+      rl += '<Relationship Id="' + id + '" Type="' + REL + '/chart" Target="../charts/' + f + '"/>';
+      dr += "<xdr:oneCellAnchor><xdr:from><xdr:col>" + ch.col + "</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>" + ch.row + '</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="' + ch.w * 9525 + '" cy="' + ch.h * 9525 + '"/><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="' + (1000 + k) + '" name="Chart ' + (k + 1) + '" descr="' + xesc(ch.title) + '"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="' + id + '"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:oneCellAnchor>';
     });
     files.push(["xl/drawings/drawing" + n + ".xml", X + '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="' + REL + '">' + dr + "</xdr:wsDr>"]);
     files.push(["xl/drawings/_rels/drawing" + n + ".xml.rels", X + '<Relationships xmlns="' + PK + 'relationships">' + rl + "</Relationships>"]);
   });
-  const font = (o, c, z) => "<font>" + (o ? "<b/>" : "") + '<sz val="' + (z || 10) + '"/><color rgb="FF' + (c || "1C2B2A") + '"/><name val="Calibri"/></font>';
+  const font = (o, c, z, u) => "<font>" + (o ? "<b/>" : "") + (u ? "<u/>" : "") + '<sz val="' + (z || 10) + '"/><color rgb="FF' + (c || "1C2B2A") + '"/><name val="Calibri"/></font>';
   const xf = (f, fill, b, num, h, wrap) => '<xf numFmtId="' + (num || 0) + '" fontId="' + f + '" fillId="' + fill + '" borderId="' + b + '" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"' + (h ? ' horizontal="' + h + '"' : "") + (wrap ? ' wrapText="1"' : "") + "/></xf>";
-  const side = k => "<" + k + ' style="thin"><color rgb="FF9AA8A6"/></' + k + ">";
-  files.push(["xl/styles.xml", X + "<styleSheet " + NS.split(" xmlns:r")[0] + '><numFmts count="2"><numFmt numFmtId="164" formatCode="dd\\-mmm\\-yyyy"/><numFmt numFmtId="165" formatCode="#,##0.0"/></numFmts><fonts count="6">' + font() + font(1, "0A5C64", 16) + font(1, "FFFFFF") + font(1, "C62828") + font(0, "5F6F6D", 9) + font(1) + '</fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0A6C74"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE3EFEE"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>' + ["left", "right", "top", "bottom"].map(side).join("") + '<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="13">' +
-    [xf(0, 0, 0), xf(1, 0, 0), xf(2, 2, 1, 0, "center", 1), xf(0, 0, 1, 0, "left", 1), xf(0, 0, 1, 3, "right"), xf(0, 0, 1, 165, "right"), xf(3, 0, 1, 3, "right"), xf(4, 0, 0, 0, "left"), xf(5, 3, 1, 0, "left"), xf(5, 3, 1, 3, "right"), xf(5, 3, 1, 165, "right"), xf(0, 0, 1, 164, "center"), xf(0, 0, 1, 0, "center", 1)].join("") +
+  const side = k => "<" + k + ' style="thin"><color rgb="FF9AA8A6"/></' + k + ">", fillX = c => '<fill><patternFill patternType="solid"><fgColor rgb="FF' + c + '"/></patternFill></fill>';
+  const fonts = [font(), font(1, "0A5C64", 16), font(1, "FFFFFF"), font(1, "C62828"), font(0, "5F6F6D", 9), font(1), font(1, "0A5C64", 18), font(0, "8A9694"), font(0, "0A6C74", 10, 1), font(1, "0A5C64", 12)];
+  const xfs = [xf(0, 0, 0), xf(1, 0, 0), xf(2, 2, 1, 0, "center", 1), xf(0, 0, 1, 0, "left", 1), xf(0, 0, 1, 3, "right"), xf(0, 0, 1, 165, "right"), xf(3, 0, 1, 166, "right"), xf(4, 0, 0, 0, "left"), xf(5, 3, 1, 0, "left"), xf(5, 3, 1, 3, "right"), xf(5, 3, 1, 165, "right"), xf(0, 0, 1, 164, "center"), xf(0, 0, 1, 0, "center", 1),
+    xf(4, 3, 1, 0, "center", 1), xf(6, 3, 1, 3, "center"), xf(6, 3, 1, 165, "center"), xf(7, 4, 1, 0, "center"), xf(7, 4, 1, 164, "center"), xf(8, 0, 1, 0, "left", 1), xf(9, 0, 0), xf(5, 0, 1, 0, "left", 1), xf(4, 3, 1, 0, "left"), xf(0, 0, 2), xf(5, 0, 0), xf(3, 0, 1, 0, "left", 1), xf(0, 0, 1, 167, "center"), xf(0, 0, 1, 168, "right")];
+  files.push(["xl/styles.xml", X + "<styleSheet " + NS.split(" xmlns:r")[0] + '><numFmts count="5"><numFmt numFmtId="164" formatCode="dd\\-mmm\\-yyyy"/><numFmt numFmtId="165" formatCode="#,##0.0"/><numFmt numFmtId="166" formatCode="#,##0&quot;*&quot;"/><numFmt numFmtId="167" formatCode="dd\\-mmm\\-yyyy\\ hh:mm:ss"/><numFmt numFmtId="168" formatCode="0.000000"/></numFmts><fonts count="' + fonts.length + '">' + fonts.join("") + '</fonts><fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' + fillX("0A6C74") + fillX("E3EFEE") + fillX("F4F6F6") + '</fills><borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border><border>' + ["left", "right", "top", "bottom"].map(side).join("") + "<diagonal/></border><border><left/><right/><top/>" + side("bottom") + '<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + xfs.length + '">' + xfs.join("") +
     '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>']);
   files.push(["xl/workbook.xml", X + "<workbook " + NS + "><sheets>" + sheets.map((s, i) => '<sheet name="' + xesc(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join("") + "</sheets>" +
-    (sheets.some(s => s.filter || s.freeze) ? "<definedNames>" + sheets.map((s, i) => s.filter ? '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">\'' + xesc(s.name) + "'!$A$" + s.freeze + ":$" + colName(Math.max(...s.rows.map(r => r.c.length)) - 1) + "$" + s.rows.length + "</definedName>" : "").join("") + sheets.map((s, i) => s.freeze ? '<definedName name="_xlnm.Print_Titles" localSheetId="' + i + '">\'' + xesc(s.name) + "'!$" + s.freeze + ":$" + s.freeze + "</definedName>" : "").join("") + "</definedNames>" : "") + "</workbook>"]);
+    (sheets.some(s => s.filter || s.freeze) ? "<definedNames>" + sheets.map((s, i) => s.filter ? '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">\'' + xesc(s.name) + "'!$A$" + s.freeze + ":$" + colName(lastCol(s) - 1) + "$" + rowsOf(s) + "</definedName>" : "").join("") + sheets.map((s, i) => s.freeze ? '<definedName name="_xlnm.Print_Titles" localSheetId="' + i + '">\'' + xesc(s.name) + "'!$" + s.freeze + ":$" + s.freeze + "</definedName>" : "").join("") + "</definedNames>" : "") + "</workbook>"]);
   files.push(["xl/_rels/workbook.xml.rels", X + '<Relationships xmlns="' + PK + 'relationships">' + sheets.map((s, i) => '<Relationship Id="rId' + (i + 1) + '" Type="' + REL + '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join("") + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="' + REL + '/styles" Target="styles.xml"/></Relationships>']);
   files.push(["_rels/.rels", X + '<Relationships xmlns="' + PK + 'relationships"><Relationship Id="rId1" Type="' + REL + '/officeDocument" Target="xl/workbook.xml"/></Relationships>']);
   types.push(["/xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"], ["/xl/styles.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"]);
   files.unshift(["[Content_Types].xml", X + '<Types xmlns="' + PK + 'content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/>' + types.map(([p, t]) => '<Override PartName="' + p + '" ContentType="' + t + '"/>').join("") + "</Types>"]);
-  return zipParts(files);
+  return await zipParts(files);
 }
 /** Gives the file to the phone in parts and opens its share list. */
 function shareParts(name, mime, parts) {
@@ -1436,13 +1469,13 @@ function shareParts(name, mime, parts) {
 }
 const EV_EN = {duty_start: "Duty start", duty_end: "Duty end", duty_auto_end: "Duty closed automatically (night)", pickup: "Pickup", drop: "Drop", with: "With", breakdown: "Vehicle problem", note: "Update", arrive: "Reached", leave: "Left"};
 const SRC_EN = {ocr: "Photo", drv: "Typed by driver", adm: "Entered by office"};
-/** Everything of one month, per driver and day, in the order it is printed. */
-async function monthData(m, step) {
-  const q = "orderBy=" + encodeURIComponent('"$key"') + "&startAt=" + encodeURIComponent('"' + m + '-01"') + "&endAt=" + encodeURIComponent('"' + m + '-31"');
+/** Everything between two dates, per driver and day, in the order it is printed. only: one driver, or "" for all. */
+async function rangeData(from, to, only, step) {
+  const q = "orderBy=" + encodeURIComponent('"$key"') + "&startAt=" + encodeURIComponent('"' + from + '"') + "&endAt=" + encodeURIComponent('"' + to + '"');
   step("Data la raha hu...");
   const [dl, od, ph, ev] = await Promise.all([api("GET", "daily", null, q), api("GET", "odo", null, q), api("GET", "photos", null, q), api("GET", "events", null, q), getLearnAll()]);
   const keys = new Set(), rows = [], log = [];
-  [dl, od].forEach(t => Object.entries(t || {}).forEach(([day, us]) => Object.keys(us || {}).forEach(u => keys.add(day + "|" + u))));
+  [dl, od].forEach(t => Object.entries(t || {}).forEach(([day, us]) => Object.keys(us || {}).forEach(u => { if (!only || u === only) keys.add(day + "|" + u); })));
   const nameOf = (u, r) => (users[u] && users[u].name) || (r && r.n) || "Driver", today = dayKey(Date.now());
   [...keys].forEach(k => {
     const [day, u] = k.split("|"), r0 = ((dl || {})[day] || {})[u] || {}, o0 = ((od || {})[day] || {})[u] || {}, mo = odoMerge(r0, o0);
@@ -1461,71 +1494,387 @@ async function monthData(m, step) {
     if (!sp) rem.push("No start photo"); if (!ep) rem.push("No end photo");
     if (!mo.s) rem.push("Start reading missing"); if (!mo.e) rem.push("End reading missing");
     if (mo.s && mo.e && mo.e < mo.s) rem.push("End reading is less than start");
-    if (needsConfirm(u, mo.ss, o0.cs) || needsConfirm(u, mo.se, o0.ce)) rem.push("Photo reading not yet confirmed by office");
+    const wait = (needsConfirm(u, mo.ss, o0.cs) ? 1 : 0) + (needsConfirm(u, mo.se, o0.ce) ? 1 : 0);
+    if (wait) rem.push("Photo reading not yet confirmed by office");
     if (auto) rem.push("Duty closed automatically at night");
     if (running && day !== today) rem.push("Duty end not recorded");
     es.filter(e => e.y === "breakdown").forEach(e => rem.push("Vehicle problem" + (e.x ? ": " + e.x : "") + " (" + hm(e.t) + ")"));
-    rows.push({day, u, n: nameOf(u, r0), v: r0.v || (users[u] && users[u].vehicle) || "", f: first, e: end, ms, km: r0.km || 0, s: mo.s || 0, ss: mo.ss, en: mo.e || 0, se: mo.se, okm, sp, ep, rem,
+    rows.push({day, u, n: nameOf(u, r0), v: r0.v || (users[u] && users[u].vehicle) || "", f: first, e: end, ms, km: r0.km || 0, s: mo.s || 0, ss: mo.ss, en: mo.e || 0, se: mo.se, okm, sp, ep, rem, wait, auto,
       pick: es.filter(e => e.y === "pickup"), drop: es.filter(e => e.y === "drop"), at: es.filter(e => e.y === "arrive"), bd: es.filter(e => e.y === "breakdown").length});
     es.filter(e => EV_EN[e.y]).forEach(e => log.push([day, e.t, nameOf(u, r0), EV_EN[e.y], e.pl || e.x || "", e.la ? e.la.toFixed(5) + ", " + e.lo.toFixed(5) : ""]));
   });
   rows.sort((a, b) => a.n.localeCompare(b.n) || a.u.localeCompare(b.u) || a.day.localeCompare(b.day)); log.sort((a, b) => a[1] - b[1]);
-  return {rows, log};
+  return {rows, log, raw: {dl, od, ph, ev}};
 }
-async function monthReport(m, step) {
-  const {rows, log} = await monthData(m, step);
-  if (!rows.length) throw new Error("Is mahine ka data nahi");
-  const T = XS, mon = new Date(m + "-15T00:00:00Z").toLocaleString("en-GB", {month: "long", year: "numeric", timeZone: "UTC"}), now = Date.now();
+const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], wday = day => WD[new Date(day + "T00:00:00Z").getUTCDay()];
+const dmy = day => day.split("-").reverse().join("-");
+const daysOf = (from, to) => { const a = []; for (let t = Date.parse(from + "T00:00:00Z"); t <= Date.parse(to + "T00:00:00Z"); t += 86400000) a.push(new Date(t).toISOString().slice(0, 10)); return a; };
+/** "December 2026" for a whole month, else "05-12-2026 to 20-12-2026". */
+function periodText(from, to) {
+  const d = daysOf(from, to), next = new Date(Date.parse(to + "T00:00:00Z") + 86400000).toISOString().slice(8, 10);
+  return from.slice(0, 7) === to.slice(0, 7) && from.slice(8) === "01" && next === "01" ? new Date(from + "T00:00:00Z").toLocaleString("en-GB", {month: "long", year: "numeric", timeZone: "UTC"}) : d.length > 1 ? dmy(from) + " to " + dmy(to) : dmy(from);
+}
+/** Totals per driver, in the order of the rows. */
+function byDriver(rows) {
+  const by = [];
+  rows.forEach(r => {
+    let b = by.find(x => x.u === r.u);
+    if (!b) by.push(b = {u: r.u, n: r.n, v: "", rows: [], days: 0, ms: 0, okm: 0, kd: 0, km: 0, p: 0, d: 0, miss: 0, typed: 0, ph: 0, bd: 0});
+    b.rows.push(r); b.days++; if (r.v && !b.v.split(", ").includes(r.v)) b.v += (b.v ? ", " : "") + r.v;
+    b.ms += r.ms; b.okm += r.okm || 0; b.kd += r.okm != null ? 1 : 0; b.km += r.km; b.p += r.pick.length; b.d += r.drop.length;
+    b.miss += (r.s ? 0 : 1) + (r.en ? 0 : 1); b.typed += (r.s && r.ss === "drv" ? 1 : 0) + (r.en && r.se === "drv" ? 1 : 0); b.ph += (r.sp ? 1 : 0) + (r.ep ? 1 : 0); b.bd += r.bd;
+  });
+  return by;
+}
+async function excelReport(from, to, data, step, full, only) {
+  const {rows, log} = data, T = XS, period = periodText(from, to), now = Date.now(), today = dayKey(now), all = daysOf(from, to);
   // photos, four at a time
-  const want = []; rows.forEach(r => [r.sp, r.ep].forEach(x => { if (x) want.push(() => api("GET", "photoimg/" + r.day + "/" + x.id).then(s => { if (typeof s === "string" && s) x.img = b64bytes(s); })); }));
+  const imgs = {}, need = new Map();
+  rows.forEach(r => [r.sp, r.ep].forEach(x => { if (x) need.set(r.day + "/" + x.id, 1); }));
+  if (full) Object.entries((data.raw || {}).ph || {}).forEach(([day, ps]) => Object.entries(ps || {}).forEach(([id, p]) => { if (p && (!only || p.u === only)) need.set(day + "/" + id, 1); }));
+  const want = [...need.keys()].map(k => () => api("GET", "photoimg/" + k).then(s => { if (typeof s === "string" && s) imgs[k] = b64bytes(s); }));
   let i = 0, done = 0, failed = 0;
   const work = async () => { while (i < want.length) { const f = want[i++]; try { await f(); } catch (e) { try { await f(); } catch (e2) { failed++; } } step("Photos " + (++done) + " / " + want.length + "..."); } };
   await Promise.all([work(), work(), work(), work()]);
   if (failed && !(await ask(failed + " photos load nahi hui (net kamzor?).\nPhir bhi report banaun?", "Haan, banao"))) throw new Error("Report nahi bani. Net theek hone par dobara try karein.");
+  rows.forEach(r => [r.sp, r.ep].forEach(x => { if (x) x.img = imgs[r.day + "/" + x.id]; }));
   step("Excel bana raha hu...");
-  const top = t => [{h: 24, c: [["Nag River Project – " + t, T.title]]}, {c: [[mon + (m === dayKey(now).slice(0, 7) ? " (month in progress)" : "") + "  |  Generated " + dayKey(now).split("-").reverse().join("-") + " " + hm(now), T.note]]}, {c: []}];
+  const top = t => [{h: 24, c: [["Nag River Project – " + t, T.title]]}, {c: [[period + (to >= today ? " (data up to now)" : "") + (full ? "  |  Full data backup" : "") + "  |  Generated " + dmy(today) + " " + hm(now), T.note]]}, {c: []}];
   const H = a => ({h: 30, c: a.map(x => [x, T.head])}), dec = v => [Math.round(v * 10) / 10, T.dec], num = (v, src) => v ? [v, src === "drv" ? T.red : T.int] : ["", T.int];
   const hrs = ms => ms / 3600000, D = day => [xdate(day), T.date], tx = v => [v, T.text], md = v => [v, T.mid], who = a => a.map(e => (e.x || e.pl || "") + " " + hm(e.t)).join(", ");
+  const by = byDriver(rows), used = new Set(["summary", "daily", "meter photos", "movement log"]);
+  // one sheet per driver: every date, to print and sign on one A4 page
+  const drv = by.map(b => {
+    let name = b.n.replace(/[\[\]:*?\/\\]/g, " ").replace(/^'+|'+$/g, "").trim().slice(0, 28) || "Driver", k = 2; const base = name;
+    while (used.has(name.toLowerCase())) name = base + " " + k++; used.add(name.toLowerCase()); b.sheet = name;
+    const W = [12, 6, 8, 8, 27, 27, 11, 11, 9, 20], R0 = 7, info = (l1, v1, l2, v2) => ({h: 20, c: [[l1, T.infoL], ["", T.infoL], [v1, T.info], ["", T.info], ["", T.info], [l2, T.infoL], [v2, T.info], ["", T.info], ["", T.info], ["", T.info]]});
+    const lines = all.map((day, j) => {
+      const r = b.rows.find(x => x.day === day), at = R0 + j;
+      if (!r) return {h: 17, c: [[xdate(day), T.offD], [wday(day), T.offT]].concat(Array(7).fill(["", T.offT]), [[day > today ? "" : "No duty", T.offT]])};
+      const p = who(r.pick), d = who(r.drop), bad = r.s && r.en && r.en < r.s;
+      const rem = [bad ? "Check readings" : !r.s && !r.en ? "Readings missing" : !r.s ? "Start reading missing" : !r.en ? "End reading missing" : "", r.auto ? "Duty end by system" : "", r.bd ? "Vehicle problem" : ""].filter(Boolean).join("; ");
+      return {h: 3 + 14 * Math.max(1, Math.ceil(p.length / 26), Math.ceil(d.length / 26), Math.ceil(rem.length / 19)), c: [D(day), md(wday(day)), md(hm(r.f)), md(r.e ? hm(r.e) : ""), tx(p), tx(d), num(r.s, r.ss), num(r.en, r.se), [r.okm == null ? "" : r.okm, T.int, "IF(AND(ISNUMBER(G" + at + "),ISNUMBER(H" + at + ")),IF(H" + at + ">=G" + at + ",H" + at + "-G" + at + ',""),"")'], tx(rem)]};
+    });
+    const end = R0 + all.length - 1, tr = end + 1, sg = tr + 3;
+    b.from = R0; b.to = end;
+    const signRow = (a, h) => ({h: h || 20, c: [[a, T.sign], null, ["", T.line], ["", T.line], ["", T.line], null, [a, T.sign], ["", T.line], ["", T.line], ["", T.line]]});
+    return {name, onePage: Math.ceil(all.length / 31), widths: W, merge: ["A3:B3", "C3:E3", "G3:J3", "A4:B4", "C4:E4", "G4:J4", "A" + tr + ":F" + tr],
+      rows: [{h: 24, c: [["Vehicle Running Log Sheet", T.title]]}, {h: 16, c: [["Nag River Project", T.sub]]}, info("Driver", b.n, "Vehicle no.", b.v), info("Period", period, "Duty days", b.days), {h: 8, c: []},
+        H(["Date", "Day", "Start time", "End time", "Pickup", "Drop", "Start reading", "End reading", "Km (meter)", "Remarks"])].concat(lines, [
+        {h: 20, c: [["Total km (meter)", T.totT]].concat(Array(7).fill(["", T.totT]), [[b.okm, T.totI, "SUM(I" + R0 + ":I" + end + ")"], ["", T.totT]])},
+        {c: [[(b.typed ? "* Reading typed by the driver, not read from the photo.  " : "") + (b.miss ? "Days without both readings are not in the total km." : ""), T.note]]}, {h: 10, c: []},
+        {h: 18, c: [["Driver", T.sub], null, null, null, null, null, ["Admin", T.sub]]}, signRow("Signature", 40), signRow("Name"), signRow("Date")])};
+  });
   // Summary
-  const by = []; rows.forEach(r => { let b = by.find(x => x.u === r.u); if (!b) by.push(b = {u: r.u, n: r.n, v: r.v, days: 0, ms: 0, okm: 0, kd: 0, km: 0, p: 0, d: 0, miss: 0, typed: 0, ph: 0, bd: 0}); b.days++; if (r.v && !b.v.split(", ").includes(r.v)) b.v += (b.v ? ", " : "") + r.v; b.ms += r.ms; b.okm += r.okm || 0; b.kd += r.okm != null ? 1 : 0; b.km += r.km; b.p += r.pick.length; b.d += r.drop.length; b.miss += (r.s ? 0 : 1) + (r.en ? 0 : 1); b.typed += (r.s && r.ss === "drv" ? 1 : 0) + (r.en && r.se === "drv" ? 1 : 0); b.ph += (r.sp ? 1 : 0) + (r.ep ? 1 : 0); b.bd += r.bd; });
-  const F = ["days", "ms", "okm", "kd", "km", "ph", "miss", "typed", "p", "d", "bd"], tot = {}; F.forEach(f => tot[f] = by.reduce((s, b) => s + b[f], 0));
-  const sumRow = (b, ii, dd) => F.map(f => f === "ms" ? [Math.round(hrs(b.ms) * 10) / 10, dd] : f === "km" ? [Math.round(b.km * 10) / 10, dd] : [b[f], ii]);
-  const sum = {name: "Summary", widths: [20, 16, 9, 10, 11, 13, 11, 10, 10, 11, 9, 9, 10], rows: top("Monthly Vehicle Report").concat([H(["Driver", "Vehicle no.", "Duty days", "Duty hours", "Meter km", "Days with both readings", "GPS km (approx.)", "Meter photos", "Readings missing", "Typed by driver", "Pickups", "Drops", "Vehicle problems"])],
-    by.map(b => ({c: [tx(b.n), tx(b.v || "-")].concat(sumRow(b, T.int, T.dec))})), [{c: [["Total", T.totT], ["", T.totT]].concat(sumRow(tot, T.totI, T.totD))}, {c: []},
-    {c: [["Meter km counts only days that have both a start and an end reading. GPS km is worked out by the phone and is approximate.", T.note]]}, {c: [["Readings in red were typed by the driver and not read from a photo.", T.note]]}])};
+  const F = ["days", "ms", "okm", "avg", "kd", "km", "ph", "miss", "typed", "p", "d", "bd"], tot = {}; F.forEach(f => tot[f] = by.reduce((s, b) => s + (b[f] || 0), 0));
+  const sumRow = (b, ii, dd) => F.map(f => f === "ms" ? [Math.round(hrs(b.ms) * 10) / 10, dd] : f === "km" ? [Math.round(b.km * 10) / 10, dd] : f === "avg" ? [b.kd ? Math.round(b.okm / b.kd * 10) / 10 : "", dd] : [b[f], ii]);
+  const card = (l, v, dd) => [l, v, dd ? T.cardD : T.cardV], cards = [card("Drivers", by.length), card("Duty days", tot.days), card("Duty hours", Math.round(hrs(tot.ms) * 10) / 10, 1), card("Total km (meter)", tot.okm), card("Readings missing", tot.miss)];
+  const spans = [[0, 0], [1, 1], [2, 3], [4, 5], [6, 7]], cRow = f => { const c = []; spans.forEach(([a, z], j) => { for (let x = a; x <= z; x++) c[x] = x === a ? f(cards[j]) : ["", T.cardL]; }); return c; };
+  const sr = top("Vehicle Report").concat([{h: 17, c: cRow(k => [k[0], T.cardL])}, {h: 32, c: cRow(k => [k[1], k[2]])}, {c: []},
+    H(["Driver", "Vehicle no.", "Duty days", "Duty hours", "Meter km", "Average km / day", "Days with both readings", "GPS km (approx.)", "Meter photos", "Readings missing", "Typed by driver", "Pickups", "Drops", "Vehicle problems"])],
+    by.map(b => ({h: 18, c: [[b.n, T.link], tx(b.v || "-")].concat(sumRow(b, T.int, T.dec))})), [{h: 18, c: [["Total", T.totT], ["", T.totT]].concat(sumRow(tot, T.totI, T.totD))},
+    {c: [["Meter km and its average count only days that have both a start and an end reading. GPS km is worked out by the phone and is approximate.", T.note]]}, {c: []}]);
+  const merge = ["C4:D4", "E4:F4", "G4:H4", "C5:D5", "E5:F5", "G5:H5"], links = by.map((b, j) => ["A" + (8 + j), b.sheet]);
+  const gaps = by.map(b => [b, b.rows.filter(r => !r.s || !r.en).map(r => +r.day.slice(8) + (from.slice(0, 7) === to.slice(0, 7) ? "" : "/" + +r.day.slice(5, 7)) + (r.s || r.en ? (r.s ? " (end)" : " (start)") : ""))]).filter(g => g[1].length);
+  if (gaps.length) {
+    sr.push({h: 18, c: [["Readings to be filled", T.sub]]});
+    gaps.forEach(([b, a]) => { const t = a.join(", "), n = sr.length + 1; merge.push("B" + n + ":N" + n); sr.push({h: 4 + 14 * Math.ceil(t.length / 125), c: [tx(b.n), [t, T.text]].concat(Array(12).fill(["", T.text]))}); });
+    sr.push({c: []});
+  }
+  const cr = sr.length; for (let x = 0; x < Math.ceil(by.length / 2) * 12; x++) sr.push({h: 15, c: []});
+  const charts = by.map((b, j) => ({row: cr + Math.floor(j / 2) * 12, col: j % 2 ? 6 : 0, w: j % 2 ? 570 : 505, h: 225, title: b.n + ": meter km per day", sheet: b.sheet, from: b.from, to: b.to, cat: "A", val: "I", cats: all.map(xdate), vals: all.map(day => { const r = b.rows.find(x => x.day === day); return r && r.okm != null ? r.okm : null; })}));
+  const sum = {name: "Summary", widths: [20, 16, 9, 10, 11, 11, 13, 11, 10, 10, 11, 9, 9, 10], rows: sr, merge, links, charts, onePage: 1, wide: true};
   // Daily
   const daily = {name: "Daily", freeze: 4, filter: true, widths: [12, 6, 16, 14, 8, 8, 8, 10, 17, 10, 17, 9, 9, 30, 30, 30, 34], rows: top("Daily Record").concat([H(["Date", "Day", "Driver", "Vehicle no.", "Duty start", "Duty end", "Hours", "Meter start", "Start reading from", "Meter end", "End reading from", "Meter km", "GPS km", "Pickups", "Drops", "Places reached", "Remarks"])],
-    rows.map(r => ({c: [D(r.day), md(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(r.day + "T00:00:00Z").getUTCDay()]), tx(r.n), tx(r.v || "-"), md(hm(r.f)), md(hm(r.e)), dec(hrs(r.ms)), num(r.s, r.ss), tx(r.s ? SRC_EN[r.ss] || "" : ""), num(r.en, r.se), tx(r.en ? SRC_EN[r.se] || "" : ""), r.okm == null ? ["", T.int] : [r.okm, T.int], dec(r.km), tx(who(r.pick)), tx(who(r.drop)), tx(r.at.map(e => (e.pl || "") + " " + hm(e.t)).join(", ")), tx(r.rem.join("; "))]})))};
+    rows.map(r => ({c: [D(r.day), md(wday(r.day)), tx(r.n), tx(r.v || "-"), md(hm(r.f)), md(hm(r.e)), dec(hrs(r.ms)), num(r.s, r.ss), tx(r.s ? SRC_EN[r.ss] || "" : ""), num(r.en, r.se), tx(r.en ? SRC_EN[r.se] || "" : ""), r.okm == null ? ["", T.int] : [r.okm, T.int], dec(r.km), tx(who(r.pick)), tx(who(r.drop)), tx(r.at.map(e => (e.pl || "") + " " + hm(e.t)).join(", ")), tx(r.rem.join("; "))]})))};
   // Meter photos: one row a day, start and end photo side by side
-  const pr = rows.filter(r => r.sp || r.ep), photosImg = [], W = 240, HH = 170;
-  const photos = {name: "Meter photos", freeze: 4, widths: [12, 16, 14, 11, 36, 11, 36, 10], images: [], rows: top("Meter Photos").concat([H(["Date", "Driver", "Vehicle no.", "Start reading", "Start photo", "End reading", "End photo", "Meter km"])],
-    pr.map((r, k) => { [[r.sp, 4], [r.ep, 6]].forEach(([x, col]) => { if (x && x.img) photosImg.push({row: 4 + k, col, data: x.img, w: W, h: HH}); }); const c = x => x ? (x.img ? ["", T.mid] : md("Photo not available")) : md("No photo"); return {h: 136, c: [D(r.day), tx(r.n), tx(r.v || "-"), num(r.s, r.ss), c(r.sp), num(r.en, r.se), c(r.ep), r.okm == null ? ["", T.int] : [r.okm, T.int]]}; }))};
+  const pr = rows.filter(r => r.sp || r.ep), photosImg = [], PW = 240, PH = 170;
+  const photos = {name: "Meter photos", freeze: 4, widths: [12, 16, 14, 11, 36, 11, 36, 10], rows: top("Meter Photos").concat([H(["Date", "Driver", "Vehicle no.", "Start reading", "Start photo", "End reading", "End photo", "Meter km"])],
+    pr.map((r, k) => { [[r.sp, 4], [r.ep, 6]].forEach(([x, col]) => { if (x && x.img) photosImg.push({row: 4 + k, col, data: x.img, w: PW, h: PH, key: r.day + "/" + x.id}); }); const c = x => x ? (x.img ? ["", T.mid] : md(x.p.gone ? "Photo removed from server" : "Photo not available")) : md("No photo"); return {h: 136, c: [D(r.day), tx(r.n), tx(r.v || "-"), num(r.s, r.ss), c(r.sp), num(r.en, r.se), c(r.ep), r.okm == null ? ["", T.int] : [r.okm, T.int]]}; }))};
   photos.images = photosImg;
   const moves = {name: "Movement log", freeze: 4, filter: true, widths: [12, 9, 18, 30, 34, 24], rows: top("Movement Log").concat([H(["Date", "Time", "Driver", "Event", "Person / place", "Location (lat, long)"])], log.map(l => ({c: [D(l[0]), md(hm(l[1])), tx(l[2]), tx(l[3]), tx(l[4]), md(l[5])]})))};
-  return xlsxParts([sum, daily, photos, moves]);
+  // ---- full backup: everything else the app has recorded for these dates, as it is
+  const extra = [];
+  if (full) {
+    const fromMs = Date.parse(from + "T00:00:00Z") - IST, toMs = Date.parse(to + "T00:00:00Z") - IST + 86400000, raw = data.raw || {};
+    const nm = u => (users[u] && users[u].name) || (rows.find(r => r.u === u) || {}).n || u, stamp = ms => Math.round(((ms + IST) / 86400000 + 25569) * 1e6) / 1e6, DT = ms => [stamp(ms), T.dt], geo = v => [typeof v === "number" ? v : "", T.geo];
+    // GPS route: every point of every duty
+    step("GPS route la raha hu...");
+    let uids = []; try { uids = Object.keys((await api("GET", "track", null, "shallow=true")) || {}); } catch (e) {}
+    const jobs = [];
+    await Promise.all(uids.filter(u => !only || u === only).map(async u => { const d = (await api("GET", "track/" + u, null, "shallow=true")) || {}; Object.keys(d).forEach(day => { if (day >= from && day <= to) jobs.push([u, day]); }); }));
+    jobs.sort((a, b) => nm(a[0]).localeCompare(nm(b[0])) || a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
+    const tracks = []; let j = 0, got = 0, bad = 0;
+    const load = async () => { while (j < jobs.length) { const k = j++, p = "track/" + jobs[k][0] + "/" + jobs[k][1]; let t = null; try { t = await api("GET", p); } catch (e) { try { t = await api("GET", p); } catch (e2) { bad++; } }
+      tracks[k] = Object.values(t || {}).filter(x => x && x.t && typeof x.la === "number" && typeof x.lo === "number").sort((a, b) => a.t - b.t); step("GPS route " + (++got) + " / " + jobs.length + "..."); } };
+    await Promise.all([load(), load(), load(), load()]);
+    if (bad && !(await ask(bad + " din ka GPS route load nahi hua (net kamzor?).\nPhir bhi backup banaun?", "Haan, banao"))) throw new Error("Backup nahi bana. Net theek hone par dobara try karein.");
+    step("Excel bana raha hu...");
+    const MAXP = 1000000, total = tracks.reduce((s, t) => s + t.length, 0), cell = (col, n, st, v) => '<c r="' + col + n + '" s="' + st + '"' + (typeof v === "number" ? "><v>" + v + "</v></c>" : "/>");
+    extra.push({name: "GPS route", freeze: 4, filter: true, cols: 6, widths: [22, 20, 13, 13, 12, 12],
+      rows: top("GPS Route (every point recorded during duty" + (total > MAXP ? ", first " + MAXP + " of " + total + " points" : "") + ")").concat([H(["Date and time", "Driver", "Latitude", "Longitude", "Accuracy (m)", "Speed (km/h)"])]),
+      more: {count: Math.min(total, MAXP), xml(n) {
+        const out = []; let left = MAXP;
+        jobs.forEach(([u], k) => { const name = xesc(nm(u)); tracks[k].forEach(p => { if (left-- <= 0) return;
+          out.push('<row r="' + n + '">' + cell("A", n, T.dt, stamp(p.t)) + '<c r="B' + n + '" s="' + T.text + '" t="inlineStr"><is><t>' + name + "</t></is></c>" + cell("C", n, T.geo, p.la) + cell("D", n, T.geo, p.lo) + cell("E", n, T.int, p.ac) + cell("F", n, T.int, p.sp) + "</row>"); n++; }); });
+        return out.join("");
+      }}});
+    // every event as the phone sent it (the movement log leaves out short stops)
+    const evs = []; Object.values(raw.ev || {}).forEach(es => Object.values(es || {}).forEach(e => { if (e && e.t && (!only || e.u === only)) evs.push(e); })); evs.sort((a, b) => a.t - b.t);
+    extra.push({name: "All events", freeze: 4, filter: true, widths: [22, 20, 26, 30, 24, 12, 13, 13], rows: top("All Events (as recorded by the phone)").concat([H(["Date and time", "Driver", "Event", "Person / note", "Place", "Meter reading", "Latitude", "Longitude"])],
+      evs.map(e => ({c: [DT(e.t), tx(nm(e.u)), tx(EV_EN[e.y] || e.y || ""), tx(e.x || ""), tx(e.pl || ""), [e.od > 0 ? e.od : "", T.int], geo(e.la), geo(e.lo)]})))});
+    // every meter photo, not only the first and the last of a day
+    const phs = []; Object.entries(raw.ph || {}).forEach(([day, ps]) => Object.entries(ps || {}).forEach(([id, p]) => { if (p && p.t && (!only || p.u === only)) phs.push({day, id, p}); })); phs.sort((a, b) => a.p.t - b.p.t);
+    const allImg = [];
+    extra.push({name: "All photos", freeze: 4, widths: [22, 20, 12, 12, 17, 13, 13, 36], images: allImg, rows: top("All Meter Photos").concat([H(["Date and time", "Driver", "Taken at", "Reading", "Reading from", "Latitude", "Longitude", "Photo"])],
+      phs.map((x, k) => { const im = imgs[x.day + "/" + x.id]; if (im) allImg.push({row: 4 + k, col: 7, data: im, w: PW, h: PH, key: x.day + "/" + x.id});
+        return {h: 136, c: [DT(x.p.t), tx(nm(x.p.u)), md(x.p.k === "end" ? "Duty end" : "Duty start"), num(x.p.r, x.p.rs), tx(x.p.r ? SRC_EN[x.p.rs] || "" : ""), geo(x.p.la), geo(x.p.lo), im ? ["", T.mid] : md(x.p.gone ? "Photo removed from server" : "Photo not available")]}; }))});
+    // messages between the office and the drivers
+    const msgs = [];
+    await Promise.all(Object.keys(users).filter(u => users[u] && users[u].role === "driver" && (!only || u === only)).map(async u => { try { Object.values((await api("GET", "chat/" + u)) || {}).forEach(m => { if (m && m.t >= fromMs && m.t < toMs) msgs.push([m.t, nm(u), m.n || "", m.x || ""]); }); } catch (e) {} }));
+    msgs.sort((a, b) => a[0] - b[0]);
+    extra.push({name: "Messages", freeze: 4, filter: true, widths: [22, 20, 20, 70], rows: top("Messages").concat([H(["Date and time", "Driver (chat)", "Written by", "Message"])], msgs.map(m => ({c: [DT(m[0]), tx(m[1]), tx(m[2]), tx(m[3])]})))});
+    // drivers and saved places, as they are today
+    const us = Object.values(users).filter(u => u && u.name).sort((a, b) => String(a.role).localeCompare(b.role) || a.name.localeCompare(b.name)), ps = Object.values(places || {}).filter(p => p && p.n);
+    extra.push({name: "Drivers and places", widths: [24, 14, 16, 16, 10], rows: top("Drivers and Places (as on the day of this backup)").concat([H(["Name", "Role", "Vehicle no.", "Mobile", "Active"])], us.map(u => ({c: [tx(u.name), tx(u.role || ""), tx(u.vehicle || ""), tx(u.phone || ""), md(u.active ? "Yes" : "No")]})),
+      [{c: []}, H(["Place", "Latitude", "Longitude", "Radius (m)"])], ps.map(p => ({c: [tx(p.n), geo(p.la), geo(p.lo), [p.r || 150, T.int]]})))});
+    // changes made by the office (only the master can read these)
+    if (isMaster()) {
+      let au = {}; try { au = (await api("GET", "audit", null, "orderBy=" + encodeURIComponent('"$key"') + "&startAt=" + encodeURIComponent('"' + fromMs + '"') + "&endAt=" + encodeURIComponent('"' + toMs + '"'))) || {}; } catch (e) {}
+      const ch = Object.values(au).filter(a => a && a.t).sort((a, b) => a.t - b.t);
+      extra.push({name: "Changes", freeze: 4, filter: true, widths: [22, 20, 90], rows: top("Changes Made by the Office").concat([H(["Date and time", "By", "Change"])], ch.map(a => ({c: [DT(a.t), tx(a.n || ""), tx(a.x || "")]})))});
+    }
+  }
+  return await xlsxParts([sum].concat(drv, [daily, photos, moves], extra));
+}
+// ---- PDF to sign: one A4 page per driver (a new page after 31 days), only the times, readings and km
+const HW = "278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584".split(" ").map(Number);
+function pdfParts(pages, title) {
+  const enc = s => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; };
+  const objs = [null, null, enc("<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"), enc("<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>")], kids = [];
+  const stream = (dict, b) => { const h = enc("<<" + dict + "/Length " + b.length + ">>\nstream\n"), t = enc("\nendstream"), o = new Uint8Array(h.length + b.length + t.length); o.set(h); o.set(b, h.length); o.set(t, h.length + b.length); return o; };
+  pages.forEach(pg => {
+    const pics = pg.pics.map((p, i) => { objs.push(stream("/Type/XObject/Subtype/Image/Width " + p.w + "/Height " + p.h + "/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode", p.data)); return "/I" + i + " " + objs.length + " 0 R"; });
+    objs.push(stream("", enc(pg.ops.join("\n")))); const c = objs.length;
+    objs.push(enc("<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents " + c + " 0 R/Resources<</Font<</F0 3 0 R/F1 4 0 R>>/XObject<<" + pics.join("") + ">>>>>>")); kids.push(objs.length + " 0 R");
+  });
+  objs[0] = enc("<</Type/Catalog/Pages 2 0 R>>"); objs[1] = enc("<</Type/Pages/Count " + kids.length + "/Kids[" + kids.join(" ") + "]>>");
+  objs.push(enc("<</Title(" + title.replace(/[^\x20-\x7e]/g, " ").replace(/[\\()]/g, "\\$&") + ")>>"));
+  const parts = [enc("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n")]; let at = parts[0].length; const off = [];
+  objs.forEach((o, i) => { off.push(at); [enc(i + 1 + " 0 obj\n"), o, enc("\nendobj\n")].forEach(x => { parts.push(x); at += x.length; }); });
+  parts.push(enc("xref\n0 " + (objs.length + 1) + "\n0000000000 65535 f \n" + off.map(o => String(o).padStart(10, "0") + " 00000 n \n").join("") + "trailer\n<</Size " + (objs.length + 1) + "/Root 1 0 R/Info " + objs.length + " 0 R>>\nstartxref\n" + at + "\n%%EOF\n"));
+  return parts;
+}
+/** A page to draw on. y counts from the top, in points. */
+function pdfPage() {
+  const ops = [], pics = [], n = v => (Math.round(v * 100) / 100).toString(), rgb = c => [0, 2, 4].map(i => n(parseInt(c.substr(i, 2), 16) / 255)).join(" ");
+  const width = (t, z, b) => [...t].reduce((s, ch) => s + (HW[ch.charCodeAt(0) - 32] || 556), 0) * z / 1000 * (b ? 1.055 : 1);
+  return {ops, pics, width,
+    rect(x, y, w, h, fill, line) { ops.push((fill ? rgb(fill) + " rg " : "") + (line ? rgb(line) + " RG 0.6 w " : "") + [x, 842 - y - h, w, h].map(n).join(" ") + " re " + (fill && line ? "B" : fill ? "f" : "S")); },
+    line(x1, y1, x2, y2, c, w) { ops.push(rgb(c) + " RG " + (w || 0.6) + " w " + n(x1) + " " + n(842 - y1) + " m " + n(x2) + " " + n(842 - y2) + " l S"); },
+    /** o: {z size, b bold, c colour, a align: left / center / right, max width} */
+    text(t, x, y, o) {
+      t = String(t); o = o || {}; let z = o.z || 9.5; const c = o.c || "1C2B2A";
+      if (/[^\x20-\x7e]/.test(t)) { // a Hindi name, for example: drawn as a small picture
+        const cv = document.createElement("canvas"), g = cv.getContext("2d"), f = (o.b ? "bold " : "") + z * 5 + "px sans-serif"; g.font = f; cv.width = Math.ceil(g.measureText(t).width) + 4; cv.height = Math.ceil(z * 7);
+        g.fillStyle = o.bg || "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = "#" + c; g.font = f; g.fillText(t, 2, z * 5.2);
+        let w = cv.width / 5, h = cv.height / 5; if (o.max && w > o.max) { h *= o.max / w; w = o.max; }
+        x -= o.a === "center" ? w / 2 : o.a === "right" ? w : 0; pics.push({w: cv.width, h: cv.height, data: b64bytes(cv.toDataURL("image/jpeg", 0.92).split(",")[1])});
+        ops.push("q " + n(w) + " 0 0 " + n(h) + " " + n(x) + " " + n(842 - y - h * 0.26) + " cm /I" + (pics.length - 1) + " Do Q"); return;
+      }
+      while (o.max && width(t, z, o.b) > o.max && z > 5) z -= 0.5;
+      const w = width(t, z, o.b); x -= o.a === "center" ? w / 2 : o.a === "right" ? w : 0;
+      ops.push("BT /F" + (o.b ? 1 : 0) + " " + n(z) + " Tf " + rgb(c) + " rg " + n(x) + " " + n(842 - y) + " Td (" + t.replace(/[\\()]/g, "\\$&") + ") Tj ET");
+    }};
+}
+function signPdf(from, to, data) {
+  const by = byDriver(data.rows), all = daysOf(from, to), period = periodText(from, to), today = dayKey(Date.now()), pages = [], L = 40, R = 555, GR = "9AA8A6";
+  const cols = [["Date", 80], ["Day", 45], ["Start time", 70], ["End time", 70], ["Start reading", 90], ["End reading", 90], ["Km (meter)", 70]], fmt = v => v.toLocaleString("en-IN");
+  by.forEach(b => {
+    const n = Math.ceil(all.length / 31);
+    for (let k = 0; k < n; k++) {
+      const p = pdfPage(), days = all.slice(k * 31, k * 31 + 31), last = k === n - 1; pages.push(p);
+      p.text("Vehicle Running Log Sheet", L, 52, {z: 17, b: 1, c: "0A5C64"}); p.text("Nag River Project", R, 52, {z: 11, b: 1, a: "right"}); p.line(L, 61, R, 61, "0A6C74", 1.5);
+      [["Driver", b.n, "Vehicle no.", b.v], ["Period", period, "Duty days", b.days + (n > 1 ? "   (page " + (k + 1) + " of " + n + ")" : "")]].forEach((r, i) => { const y = 70 + i * 20; [[0, 65, 1], [65, 205], [270, 75, 1], [345, 170]].forEach(([x, w, g], j) => { p.rect(L + x, y, w, 20, g ? "E3EFEE" : "FFFFFF", GR); p.text(r[j], L + x + 6, y + 13.5, {b: g ? 0 : 1, z: g ? 9 : 10, max: w - 12}); }); });
+      let y = 120, x = L; const rh = 16.2;
+      cols.forEach(([t, w]) => { p.rect(x, y, w, 20, "0A6C74", GR); p.text(t, x + w / 2, y + 13.5, {b: 1, z: 9, c: "FFFFFF", a: "center"}); x += w; }); y += 20;
+      days.forEach(day => {
+        const r = b.rows.find(q => q.day === day), rd = (v, src) => v ? fmt(v) + (src === "drv" ? "*" : "") : "";
+        const c = [dmy(day), wday(day)].concat(r ? [hm(r.f), r.e ? hm(r.e) : "", rd(r.s, r.ss), rd(r.en, r.se), r.okm == null ? "" : fmt(r.okm)] : day > today ? ["", "", "", "", ""] : ["-", "-", "-", "-", "-"]);
+        x = L; cols.forEach(([, w], i) => { p.rect(x, y, w, rh, r ? "FFFFFF" : "F4F6F6", GR); const right = r && i > 3; p.text(c[i], right ? x + w - 10 : x + w / 2, y + 11.6, {z: 9.2, a: right ? "right" : "center", c: r ? "1C2B2A" : "8A9694"}); x += w; }); y += rh;
+      });
+      if (!last) { p.text("Continued on the next page", R, y + 14, {z: 8, c: "5F6F6D", a: "right"}); continue; }
+      p.rect(L, y, 445, 20, "E3EFEE", GR); p.rect(L + 445, y, 70, 20, "E3EFEE", GR); p.text("Total km (as per meter)", L + 435, y + 13.5, {b: 1, z: 10, a: "right"}); p.text(fmt(b.okm), R - 10, y + 13.5, {b: 1, z: 10, a: "right"}); y += 20;
+      const note = [b.typed ? "* Reading typed by the driver." : "", b.miss ? "Days without both readings are not in the total." : ""].filter(Boolean).join("  "); if (note) p.text(note, L, y + 11, {z: 8, c: "5F6F6D"});
+      y = Math.min(y + 24, 712);
+      [["Driver", L], ["Admin", L + 265]].forEach(([t, sx]) => { p.rect(sx, y, 250, 86, null, GR); p.text(t, sx + 8, y + 14, {b: 1, z: 10, c: "0A5C64"}); [["Signature", 46], ["Name", 63], ["Date", 79]].forEach(([l, dy]) => { p.text(l, sx + 8, y + dy, {z: 9, c: "5F6F6D"}); p.line(sx + 58, y + dy + 1.5, sx + 240, y + dy + 1.5, GR); }); });
+    }
+  });
+  return pdfParts(pages, "Vehicle Running Log Sheet " + period);
 }
 const lastMonth = () => { const t = dayKey(Date.now()); return dayKey(Date.parse(t.slice(0, 7) + "-01T00:00:00Z") - 86400000 - IST).slice(0, 7); };
-async function exportMonth(m) {
+const monthEnd = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).toISOString().slice(0, 10);
+/** Asks which dates and which driver, then Excel or PDF. */
+function exportAsk(m) {
   if (!A.saveChunk) { toast("Iske liye is phone pe naya app (v1.8) chahiye. Settings → Abhi update check karo.", 6000); return; }
-  if (!m || exportMonth.busy) return;
-  exportMonth.busy = true;
-  const btn = $("#rp-xlsx"), old = btn.textContent; btn.disabled = true;
-  const step = t => { btn.textContent = "📗 " + t; if (tab !== "report") toast("📗 " + t); };
-  try {
-    const parts = await monthReport(m, step);
-    shareParts("Vehicle_Report_" + m + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", parts);
-    if (m === lastMonth()) { localStorage.repDone = m; renderRepNote(); }
-  } catch (e) { toast(msg(e), 6000); }
-  finally { exportMonth.busy = false; btn.disabled = false; btn.textContent = old; }
+  if (exportRun.busy) return;
+  const cur = dayKey(Date.now()).slice(0, 7), prev = lastMonth(), ds = Object.entries(users).filter(([, u]) => u && u.role === "driver").sort((a, b) => a[1].name.localeCompare(b[1].name));
+  let who = "";
+  const s = sheet('<h3>📤 Report banao</h3><div class="chips" id="x-mon"><span class="chip" data-m="' + prev + '">Pichla mahina</span><span class="chip" data-m="' + cur + '">Is mahine</span></div>' +
+    '<div class="row"><div><label>Kab se</label><input type="date" id="x-from"></div><div><label>Kab tak</label><input type="date" id="x-to"></div></div>' +
+    '<label>Driver</label><div class="chips" id="x-drv"><span class="chip on" data-u="">Sab drivers</span>' + ds.map(([u, d]) => '<span class="chip" data-u="' + esc(u) + '">' + esc(d.name) + "</span>").join("") + "</div>" +
+    '<button class="btn" id="x-pdf">📄 PDF sign sheet (har driver ka ek page)</button><button class="btn sec" id="x-xl">📗 Excel poori report (photos ke saath)</button><button class="btn sec" id="x-full">📦 Poora data backup (Excel + GPS route + saari photos)</button>');
+  const q = k => s.querySelector(k), mark = () => q("#x-mon").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", q("#x-from").value === c.dataset.m + "-01" && q("#x-to").value === monthEnd(c.dataset.m)));
+  const setM = v => { q("#x-from").value = v + "-01"; q("#x-to").value = monthEnd(v); mark(); };
+  setM(m || cur); q("#x-from").onchange = q("#x-to").onchange = mark;
+  q("#x-mon").onclick = e => { if (e.target.dataset.m) setM(e.target.dataset.m); };
+  q("#x-drv").onclick = e => { if (e.target.dataset.u == null) return; who = e.target.dataset.u; q("#x-drv").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c === e.target)); };
+  const go = kind => {
+    const from = q("#x-from").value, to = q("#x-to").value;
+    if (!from || !to || from > to) { toast("Dates theek se chuno: \"Kab se\" pehle, \"Kab tak\" baad mein."); return; }
+    if (daysOf(from, to).length > 93) { toast("Ek baar mein 3 mahine tak ki report banti hai."); return; }
+    closeSheet(); exportRun(kind, from, to, who);
+  };
+  q("#x-pdf").onclick = () => go("pdf"); q("#x-xl").onclick = () => go("xlsx"); q("#x-full").onclick = () => go("full");
 }
-$("#rp-xlsx").onclick = () => exportMonth($("#rp-month").value);
+async function exportRun(kind, from, to, only, btnSel) {
+  if (exportRun.busy) return;
+  exportRun.busy = true;
+  const btn = $(btnSel || "#rp-xlsx"), old = btn.textContent; btn.disabled = true;
+  const step = t => { btn.textContent = "⏳ " + t; };
+  try {
+    const data = await rangeData(from, to, only, step);
+    const full = kind === "full";
+    if (!data.rows.length && !full) throw new Error("In dates ka koi duty data nahi mila.");
+    const miss = data.rows.reduce((s, r) => s + (r.s ? 0 : 1) + (r.en ? 0 : 1), 0), wait = data.rows.reduce((s, r) => s + r.wait, 0);
+    if (!full && (miss || wait) && !(await ask((miss ? miss + " meter readings khali hain.\n" : "") + (wait ? wait + " photo readings confirm baaki hain.\n" : "") + "Sign karwane se pehle ye theek kar lo to km poore aayenge.", "Phir bhi banao"))) return;
+    const name = (kind === "pdf" ? "Log_Sheet_" : full ? "Full_Data_" : "Vehicle_Report_") + (only ? ((users[only] || {}).name || "Driver").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") + "_" : "").replace(/^_$/, "") + (from.slice(8) === "01" && to === monthEnd(from.slice(0, 7)) ? from.slice(0, 7) : from + "_to_" + to);
+    if (kind === "pdf") shareParts(name + ".pdf", "application/pdf", signPdf(from, to, data));
+    else shareParts(name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", await excelReport(from, to, data, step, full, only));
+    if (full && !only) bkDone = {from, to};
+    const lm = lastMonth(); if (!only && from <= lm + "-01" && to >= monthEnd(lm)) { localStorage.repDone = lm; renderRepNote(); }
+  } catch (e) { toast(msg(e), 6000); }
+  finally { exportRun.busy = false; btn.disabled = false; btn.textContent = old; }
+}
+$("#rp-xlsx").onclick = () => exportAsk($("#rp-month").value);
 /** First 10 days of a month: last month's report is one tap away on the Live tab until it has been made on this phone. */
 function renderRepNote() {
   const m = lastMonth(), day = +dayKey(Date.now()).slice(8), MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const show = day <= 10 && localStorage.repDone !== m;
-  $("#a-rep").innerHTML = show ? '<div class="check tip"><span>📗 ' + MN[+m.slice(5) - 1] + ' ki report tayyar hai (Excel, meter photos ke saath)</span><button class="btn small" data-rep="' + m + '">Report banao</button></div>' : "";
+  let h = show ? '<div class="check tip"><span>📗 ' + MN[+m.slice(5) - 1] + ' ki report tayyar hai (Excel aur sign sheet)</span><button class="btn small" data-rep="' + m + '">Report banao</button></div>' : "";
+  // a sign sheet without the vehicle number has to be filled by hand
+  const noVeh = activeDrivers().filter(([, x]) => !String(x.vehicle || "").trim()).map(([, x]) => x.name);
+  if (noVeh.length) h += '<div class="check tip"><span>🚗 ' + esc(noVeh.join(", ")) + ' ka vehicle number nahi bhara hai. Report mein khali aayega.</span><button class="btn small" data-go="drivers">Bharo</button></div>';
+  if (isMaster()) {
+    if (!renderRepNote.asked) { renderRepNote.asked = true; const lim = dayKey(Date.now() - 62 * 86400000); api("GET", "photoimg", null, "shallow=true").then(k => { oldPhotoDays = Object.keys(k || {}).filter(d => d < lim).length; if (oldPhotoDays) renderRepNote(); }).catch(() => {}); }
+    if (oldPhotoDays) h += '<div class="check tip"><span>🗄 ' + oldPhotoDays + ' din ki photos 2 mahine se purani hain. Backup lekar server se hata sakte ho.</span><button class="btn small" data-go="settings">Dekho</button></div>';
+  }
+  if ($("#a-rep").dataset.h !== h) { $("#a-rep").dataset.h = h; $("#a-rep").innerHTML = h; }
 }
-$("#a-rep").onclick = e => { const m = e.target.dataset && e.target.dataset.rep; if (!m) return; $("#rp-month").value = m; setTab("report"); exportMonth(m); };
+let oldPhotoDays = 0;
+$("#a-rep").onclick = e => { const go = e.target.dataset && e.target.dataset.go; if (go) { setTab(go); if (go === "settings") setTimeout(() => $("#st-card").scrollIntoView(), 200); return; } const m = e.target.dataset && e.target.dataset.rep; if (!m) return; $("#rp-month").value = m; setTab("report"); exportAsk(m); };
+
+// ---------------------------------------------------------------- server space (master): what old data takes, and removing it
+let stor = null, bkDone = null;
+const mb = b => b >= 1048576 * 1000 ? (b / 1073741824).toFixed(2) + " GB" : b >= 104858 ? (b / 1048576).toFixed(1) + " MB" : b ? Math.max(1, Math.round(b / 1024)) + " KB" : "0 KB";
+const nfmt = n => n.toLocaleString("en-IN");
+async function storCheck() {
+  const to = $("#st-to").value, from = $("#st-from").value || "2000-01-01", today = dayKey(Date.now());
+  if (!to || from > to) { toast("Dates theek se chuno: \"Kab se\" pehle, \"Kab tak\" baad mein."); return; }
+  if (to >= today) { toast("\"Kab tak\" mein kal tak ki date chuno. Aaj ka data nahi hataya jata.", 5000); return; }
+  const btn = $("#st-check"); btn.disabled = true; const step = t => { btn.textContent = "⏳ " + t; };
+  stor = null; $("#st-out").innerHTML = "";
+  try {
+    const q = "orderBy=" + encodeURIComponent('"$key"') + "&startAt=" + encodeURIComponent('"' + from + '"') + "&endAt=" + encodeURIComponent('"' + to + '"');
+    const raw = (path, query) => nat("api", "GET", path, query || "", ""), inR = day => day >= from && day <= to, keysOf = async p => Object.keys((await api("GET", p, null, "shallow=true")) || {});
+    step("Data gin raha hu...");
+    const texts = await Promise.all(["daily", "odo", "events", "photos"].map(p => raw(p, q)));
+    const [dl, od, ev, ph] = texts.map(t => (t ? JSON.parse(t) : null) || {});
+    const R = {from: $("#st-from").value, to, days: new Set(), photos: {n: 0, b: 0, paths: [], meta: []}, gps: {n: 0, b: 0, paths: []}, rest: {b: texts.reduce((s, t) => s + (t && t !== "null" ? t.length : 0), 0), paths: []}};
+    Object.entries(dl).forEach(([day, us]) => { R.days.add(day); Object.keys(us || {}).forEach(u => R.rest.paths.push("daily/" + day + "/" + u)); });
+    Object.keys(od).forEach(day => { R.days.add(day); R.rest.paths.push("odo/" + day); });
+    Object.entries(ev).forEach(([day, es]) => { R.days.add(day); Object.keys(es || {}).forEach(id => R.rest.paths.push("events/" + day + "/" + id)); });
+    Object.entries(ph).forEach(([day, ps]) => { R.days.add(day); Object.keys(ps || {}).forEach(id => R.rest.paths.push("photos/" + day + "/" + id)); });
+    // photos and route: day by day, so a slow net only repeats a small part
+    const jobs = [];
+    (await keysOf("photoimg")).filter(inR).forEach(day => jobs.push(async () => {
+      const t = await raw("photoimg/" + day), o = (t ? JSON.parse(t) : null) || {};
+      Object.keys(o).forEach(id => { R.photos.n++; R.photos.paths.push("photoimg/" + day + "/" + id); if ((ph[day] || {})[id]) R.photos.meta.push("photos/" + day + "/" + id + "/gone"); });
+      R.photos.b += t.length; R.days.add(day);
+    }));
+    await Promise.all((await keysOf("track")).map(async u => (await keysOf("track/" + u)).filter(inR).forEach(day => jobs.push(async () => {
+      const t = await raw("track/" + u + "/" + day);
+      if (!t || t === "null") return;
+      R.gps.n += (t.match(/"la":/g) || []).length; R.gps.b += t.length; R.gps.paths.push("track/" + u + "/" + day); R.days.add(day);
+    }))));
+    const fromMs = Date.parse(from + "T00:00:00Z") - IST, toMs = Date.parse(to + "T00:00:00Z") - IST + 86400000;
+    (await keysOf("chat")).forEach(u => jobs.push(async () => {
+      Object.entries((await api("GET", "chat/" + u)) || {}).forEach(([id, m]) => { if (m && m.t >= fromMs && m.t < toMs) { R.rest.paths.push("chat/" + u + "/" + id); R.rest.b += JSON.stringify(m).length + id.length + 3; } });
+    }));
+    let i = 0, done = 0;
+    const work = async () => { while (i < jobs.length) { const f = jobs[i++]; try { await f(); } catch (e) { await f(); } step("Gin raha hu " + (++done) + " / " + jobs.length + "..."); } };
+    await Promise.all([work(), work(), work(), work()]);
+    R.first = [...R.days].sort()[0] || ""; stor = R;
+  } catch (e) { toast("Check poora nahi hua: " + msg(e) + ". Net dekh kar dobara try karo.", 6000); }
+  btn.disabled = false; btn.textContent = "Jagah check karo";
+  renderStor();
+}
+function renderStor(doneText) {
+  const o = $("#st-out"), R = stor;
+  if (!R) { o.innerHTML = doneText ? '<div class="check tip"><span>' + esc(doneText) + "</span></div>" : ""; return; }
+  const all = R.photos.b + R.gps.b + R.rest.b, per = (R.first ? dmy(R.first) : "-") + " se " + dmy(R.to) + " tak";
+  if (!all) { o.innerHTML = '<p class="muted">In dates mein server pe koi data nahi hai.</p>'; return; }
+  const bk = bkDone && bkDone.from <= R.first && bkDone.to >= R.to;
+  o.innerHTML = '<p class="muted" style="margin-bottom:6px">' + per + " (lagbhag)</p><table><tr><th>Kya</th><th>Kitna</th><th>Jagah</th></tr>" +
+    '<tr><td>Meter photos</td><td class="n">' + nfmt(R.photos.n) + '</td><td class="n">' + mb(R.photos.b) + "</td></tr>" +
+    '<tr><td>GPS route</td><td class="n">' + nfmt(R.gps.n) + ' points</td><td class="n">' + mb(R.gps.b) + "</td></tr>" +
+    '<tr><td>Log, readings, messages</td><td class="n">' + nfmt(R.days.size) + ' din</td><td class="n">' + mb(R.rest.b) + "</td></tr>" +
+    '<tr><th>Total</th><th></th><th style="text-align:right">' + mb(all) + "</th></tr></table>" +
+    '<button class="btn" id="st-bk">📦 ' + (bk ? "Backup le liya ✓ (dobara lo)" : "Pehle backup lo (Excel mein sab kuch)") + "</button>" +
+    '<button class="btn red" data-del="1"' + (R.photos.n ? "" : " disabled") + ">🗑 Sirf photos hatao · " + mb(R.photos.b) + " khali</button>" +
+    '<button class="btn red" data-del="2"' + (R.photos.n || R.gps.n ? "" : " disabled") + ">🗑 Photos + GPS route hatao · " + mb(R.photos.b + R.gps.b) + " khali</button>" +
+    '<button class="btn red" data-del="3">🗑 Sab kuch hatao (readings bhi) · ' + mb(all) + " khali</button>" +
+    '<p class="muted">Readings aur log bahut kam jagah lete hain, inhe rehne dena behtar hai. Hataya hua data wapas nahi aata.</p>';
+}
+async function storDelete(level) {
+  const R = stor; if (!R || !isMaster() || storDelete.busy) return;
+  const per = dmy(R.first) + " se " + dmy(R.to) + " tak", all = R.photos.b + R.gps.b + R.rest.b;
+  const what = level === 1 ? nfmt(R.photos.n) + " meter photos" : level === 2 ? nfmt(R.photos.n) + " meter photos aur poora GPS route" : "SAB KUCH: photos, GPS route, log, meter readings aur messages";
+  const size = mb(level === 1 ? R.photos.b : level === 2 ? R.photos.b + R.gps.b : all);
+  if (!(bkDone && bkDone.from <= R.first && bkDone.to >= R.to) && !(await ask("In dates ka backup abhi nahi liya hai.\nBina backup ke hatayein?", "Bina backup hatao", true))) return;
+  if (!(await ask(per + "\n" + what + " server se HAMESHA ke liye " + (level === 1 ? "hat jayengi" : "hat jayega") + " (" + size + ").\nYe wapas nahi aayega.", "Haan, hatao", true))) return;
+  storDelete.busy = true;
+  const up = [];
+  R.photos.paths.forEach(p => up.push([p, null]));
+  if (level < 3) R.photos.meta.forEach(p => up.push([p, 1])); // the photo's record stays and says the picture is gone
+  if (level >= 2) R.gps.paths.forEach(p => up.push([p, null]));
+  if (level === 3) R.rest.paths.forEach(p => up.push([p, null]));
+  const o = $("#st-out"); let i = 0;
+  try {
+    for (; i < up.length; i += 100) {
+      o.innerHTML = '<p class="muted">⏳ Hata raha hu ' + Math.min(i + 100, up.length) + " / " + up.length + "... App band mat karo.</p>";
+      const b = {}; up.slice(i, i + 100).forEach(([p, v]) => { b[p] = v; });
+      await api("PATCH", "", b, "print=silent");
+    }
+    const t = Date.now();
+    api("PUT", "audit/" + t + "_" + S.uid.slice(0, 8), {t, by: S.uid, n: S.name, m: "DELETE", p: "-", nu: 1, x: "Purana data hataya (" + per + "): " + what + ", " + size}).catch(() => {});
+    stor = null; renderStor("✓ Hat gaya: " + per + ", " + what + ". " + size + " khali hua.");
+    loadHistory();
+  } catch (e) {
+    stor = null; renderStor("Beech mein ruk gaya (" + msg(e) + "). " + i + " / " + up.length + " cheezein hat chuki hain. \"Jagah check karo\" dabakar dobara dekho.");
+  }
+  storDelete.busy = false;
+}
+$("#st-check").onclick = storCheck;
+$("#st-out").onclick = e => {
+  const R = stor; if (!R) return;
+  if (e.target.id === "st-bk") {
+    if (daysOf(R.first, R.to).length > 93) { toast("Ye 3 mahine se zyada ka data hai. Dates chhoti karke hisson mein backup lo.", 6000); return; }
+    exportRun("full", R.first, R.to, "", "#st-bk").then(() => renderStor());
+    return;
+  }
+  const d = e.target.dataset && e.target.dataset.del; if (d && !e.target.disabled) storDelete(+d);
+};
 
 // ---------------------------------------------------------------- drivers and admins
 async function makeLogin(base) {
@@ -1696,21 +2045,22 @@ $("#up-check").onclick = updateNow;
 $("#up-allow").onclick = () => A.askInstall();
 let histItems = {};
 async function loadHistory() {
-  $("#hist-card").classList.toggle("hidden", !isMaster());
+  $("#hist-card").classList.toggle("hidden", !isMaster()); $("#st-card").classList.toggle("hidden", !isMaster());
+  if (isMaster() && !$("#st-to").value) $("#st-to").value = dayKey(Date.parse(lastMonth() + "-01T00:00:00Z") - 86400000);
   if (!isMaster()) return;
   try {
     const [h, v] = await Promise.all([api("GET", "audit", null, "orderBy=" + encodeURIComponent('"$key"') + "&limitToLast=60"), api("GET", "ver")]);
     histItems = h || {};
     const ids = Object.keys(histItems).sort().reverse();
     $("#hist-list").innerHTML = ids.length ? ids.map(id => { const e = histItems[id]; return '<div class="item"><span class="t" style="min-width:78px">' + dm(e.t) + '</span><span class="b"><b>' + esc(e.n) + "</b> " + esc(e.x) + (e.u ? ' <span class="pill g">wapas kiya</span>' : "") + "</span>" +
-      (e.u ? "" : '<button class="btn small sec" data-undo="' + esc(id) + '">Wapas karo</button>') + "</div>"; }).join("") : '<div class="muted">Abhi koi badlav nahi</div>';
+      (e.u || e.nu ? "" : '<button class="btn small sec" data-undo="' + esc(id) + '">Wapas karo</button>') + "</div>"; }).join("") : '<div class="muted">Abhi koi badlav nahi</div>';
     const vs = Object.values(v || {}).sort((a, b) => String(a.n).localeCompare(b.n));
     $("#ver-list").innerHTML = vs.length ? vs.map(x => '<div class="item"><span class="b"><b>' + esc(x.n) + "</b> " + '<span class="pill">' + esc(x.r || "") + "</span><small>v" + esc(x.a) + " · screen " + esc(x.w) + " · " + ago(x.t) + " pehle khola</small></span></div>").join("") : '<div class="muted">Abhi kisi ne naya version nahi khola</div>';
   } catch (e) { $("#hist-list").innerHTML = '<div class="err">' + esc(msg(e)) + "</div>"; }
 }
 $("#hist-list").onclick = async e => {
   const b = e.target.closest("[data-undo]"); if (!b) return;
-  const id = b.dataset.undo, x = histItems[id]; if (!x) return;
+  const id = b.dataset.undo, x = histItems[id]; if (!x || x.nu) return;
   if (!(await ask("Ye badlav wapas karein?\n" + x.n + ": " + x.x, "Wapas karo"))) return;
   try {
     if (x.b) await api("PUT", x.p, JSON.parse(x.b)); else await api("DELETE", x.p);
