@@ -540,6 +540,7 @@ function startDriver() {
   setDriverHeader();
   nat("refreshMe").then(t => { S = JSON.parse(t); setDriverHeader(); })
     .catch(e => { const m = e.message || ""; if (m === "DEACTIVATED" || m === "NOT_REGISTERED") { toast(msg(e), 5000); A.logout(); } });
+  api("GET", "users/" + S.uid).then(u => { if (u && u.until && u.until < dayKey(Date.now()) && !JSON.parse(A.status()).onDuty) { toast("Aapke badli login ka time poora ho gaya. Admin se baat karein.", 6000); setTimeout(() => A.logout(), 3000); } }).catch(() => {});
   loadCfg();
   nat("checkMsg").then(renderDriver).catch(() => {});
   every(() => { if (!localStorage.setupDone) renderDriver(); }, 1200);
@@ -808,7 +809,7 @@ $("#v-driver").addEventListener("click", e => { const b = e.target.closest("[dat
 let users = {}, live = {}, msgs = {}, places = {}, config = {}, map, markers = {}, routeLayer, pmap, pmarker, pcircles = [], tab = "live";
 let adminGen = 0;
 const TITLES = {live: "Live", chat: "Messages", log: "Log", report: "Report", drivers: "Drivers", settings: "Settings"};
-const activeDrivers = () => Object.entries(users).filter(([, x]) => x.role === "driver" && x.active);
+const activeDrivers = () => Object.entries(users).filter(([, x]) => x.role === "driver" && x.active && !x.hidden);
 function startAdmin() {
   show("admin");
   if (!map) {
@@ -831,7 +832,7 @@ async function loadBase() {
   try {
     const [u, p, c] = await Promise.all([api("GET", "users"), api("GET", "places"), api("GET", "config")]);
     users = u || {}; places = p || {}; config = c || {};
-    const drv = Object.entries(users).filter(([, x]) => x.role === "driver");
+    const drv = Object.entries(users).filter(([, x]) => x.role === "driver" && !x.hidden);
     const cur = $("#lg-drv").value;
     $("#lg-drv").innerHTML = '<option value="">Sab</option>' + drv.map(([id, x]) => '<option value="' + id + '">' + esc(x.name) + (x.active ? "" : " (band)") + "</option>").join("");
     $("#lg-drv").value = cur;
@@ -903,6 +904,7 @@ async function loadLive() {
     const [l, ev, dl, m] = await Promise.all([api("GET", "live"), api("GET", "events/" + today), api("GET", "daily/" + today), api("GET", "msg")]);
     live = l || {}; todayEvents = ev || {}; todayDaily = dl || {}; msgs = m || {};
     renderLive();
+    if (Date.now() - (expireSubs.t || 0) > 10 * 60000) { expireSubs.t = Date.now(); expireSubs(); }
   } catch (e) { $("#a-live").innerHTML = '<div class="alert">' + esc(msg(e)) + "</div>"; }
 }
 function renderUpd() {
@@ -929,7 +931,7 @@ function renderLive() {
   drivers.forEach(([id, u]) => {
     const x = live[id], m = msgs[id];
     if (x && x.d && now - (x.s || 0) > 10 * 60000) al.push(["", u.name + " ka signal " + ago(x.s) + " se nahi aaya (phone/net band?)"]);
-    if (!sunday && now > rtMs + 10 * 60000 && !daily[id]) al.push(["w", u.name + " ne aaj abhi tak duty start nahi ki"]);
+    if (!sunday && now > rtMs + 10 * 60000 && !daily[id] && !(u.away >= today)) al.push(["w", u.name + " ne aaj abhi tak duty start nahi ki"]);
     if (rpName && now > rtMs) {
       const arr = evs.filter(e => e.u === id && e.y === "arrive" && e.pl === rpName).sort((a, b) => a.t - b.t)[0];
       if (arr && arr.t > rtMs + 5 * 60000) al.push(["w", u.name + " " + rpName + " late pahuncha: " + hm(arr.t)]);
@@ -953,9 +955,9 @@ function renderLive() {
       else { markers[id].setLatLng([x.la, x.lo]); markers[id].setIcon(icon); }
       markers[id].bindTooltip(esc(u.name) + (x.st ? "<br>" + esc(x.st) : ""), {direction: "top", offset: [0, -16]});
     }
-    const state = !x ? "Abhi tak koi data nahi" : x.d ? (c === "g" ? "Duty ON" : "Duty ON - signal nahi") : "Duty OFF";
-    html += '<div class="drv" data-id="' + id + '"><span class="dot ' + c + '"></span><div class="b"><div class="n">' + esc(u.name) + (u.vehicle ? ' <span class="pill">' + esc(u.vehicle) + "</span>" : "") + "</div>" +
-      "<small>" + state + (x && x.pl ? " · 📍 " + esc(x.pl) : "") + (x && x.d && x.sp > 5 ? " · " + x.sp + " km/h" : "") + "</small>" +
+    const state = u.away >= today && !(x && x.d) ? "Aaj chhutti" + (users[u.awayBy] ? " · badli: " + users[u.awayBy].name : "") : !x ? "Abhi tak koi data nahi" : x.d ? (c === "g" ? "Duty ON" : "Duty ON - signal nahi") : "Duty OFF";
+    html += '<div class="drv" data-id="' + id + '"><span class="dot ' + c + '"></span><div class="b"><div class="n">' + esc(u.name) + (u.vehicle ? ' <span class="pill">' + esc(u.vehicle) + "</span>" : "") + (u.sub ? subPills(u) : "") + "</div>" +
+      "<small>" + esc(state) + (x && x.pl ? " · 📍 " + esc(x.pl) : "") + (x && x.d && x.sp > 5 ? " · " + x.sp + " km/h" : "") + "</small>" +
       (x && x.st && !(/^(Pickup|Drop)/.test(x.st) && carOf(id, todayEvents).length) ? "<small>" + esc(x.st) + (x.stt ? " (" + hm(x.stt) + ")" : "") + "</small>" : "") +
       "<small>Last update " + (x ? ago(x.s) + " pehle" : "-") + (x && x.b >= 0 ? " · 🔋" + x.b + "%" : "") + (x && x.g === false ? " · GPS OFF" : "") + "</small>" +
       (carOf(id, todayEvents).length && x && x.d ? "<small>🧍 Gaadi mein: " + esc(carOf(id, todayEvents).join(", ")) + "</small>" : "") +
@@ -1004,9 +1006,10 @@ $("#a-alerts").onclick = e => { const b = e.target.closest("[data-chat]"); if (b
 function moreSheet(id) {
   const u = users[id], x = live[id];
   const s = sheet("<h3>" + esc(u.name) + '</h3><p class="muted">Login ID: ' + esc(u.loginId) + "<br>Mobile: " + esc(u.phone || "-") + "<br>Vehicle: " + esc(u.vehicle || "-") + (x && x.ver ? "<br>App version " + esc(x.ver) : "") + "</p>" +
-    (u.phone ? '<button class="btn" id="o-call">📞 Call karo</button>' : "") +
+    (u.phone ? '<button class="btn" id="o-call">📞 Call karo</button>' : "") + '<button class="btn sec" id="o-sub">🔁 Aaj koi aur aaya? Badli driver lagao</button>' +
     (x && x.la ? '<label>Driver ki abhi ki location ko jagah banao</label><div class="row"><input id="o-n" placeholder="Office"><input id="o-r" type="number" value="150" style="flex:.5"></div><button class="btn sec" id="o-pl">Jagah save karo</button>' : ""));
   if (u.phone) s.querySelector("#o-call").onclick = () => A.call(u.phone);
+  s.querySelector("#o-sub").onclick = () => { closeSheet(); subSheet(id); };
   const pl = s.querySelector("#o-pl");
   if (pl) pl.onclick = async () => {
     const n = s.querySelector("#o-n").value.trim(); if (!n) { toast("Jagah ka naam daalo"); return; }
@@ -1227,13 +1230,21 @@ async function expectRange(uid, day, kind) {
   const from = dayKey(Date.parse(day + "T12:00:00Z") - 20 * 86400000);
   const q = "orderBy=" + encodeURIComponent('"$key"') + "&startAt=" + encodeURIComponent('"' + from + '"') + "&endAt=" + encodeURIComponent('"' + day + '"');
   const [d0, o0] = await Promise.all([api("GET", "daily", null, q), api("GET", "odo", null, q)]);
-  const rows = {};
+  let rows = {};
   Object.keys(Object.assign({}, d0 || {}, o0 || {})).forEach(dk => { const m = odoMerge(((d0 || {})[dk] || {})[uid] || {}, ((o0 || {})[dk] || {})[uid] || {}); if (m.s || m.e) rows[dk] = m; });
   // learnt: how many digits this vehicle's odometer has (from the latest earlier reading)
-  const anyPrev = Object.keys(rows).filter(dk => dk <= day).sort().pop(), dg = anyPrev ? String(rows[anyPrev].e || rows[anyPrev].s).length : 0;
+  const anyPrev = Object.keys(rows).filter(dk => dk <= day).sort().pop(); let dg = anyPrev ? String(rows[anyPrev].e || rows[anyPrev].s).length : 0;
   if (kind === "end" && rows[day] && rows[day].s) return [rows[day].s, rows[day].s + 800, dg];
-  const prev = Object.keys(rows).filter(dk => dk < day).sort().pop();
+  let prev = Object.keys(rows).filter(dk => dk < day).sort().pop(), src = rows, dg2 = dg;
+  const veh = vkey((users[uid] || {}).vehicle), mates = veh ? Object.keys(users).filter(u => u !== uid && users[u] && vkey(users[u].vehicle) === veh) : [];
+  if (mates.length) {
+    const vr = {};
+    Object.keys(Object.assign({}, d0 || {}, o0 || {})).filter(dk => dk < day).forEach(dk => mates.forEach(u => { const m = odoMerge(((d0 || {})[dk] || {})[u] || {}, ((o0 || {})[dk] || {})[u] || {}); if ((m.e || m.s) && (!vr[dk] || (m.e || m.s) > (vr[dk].e || vr[dk].s))) vr[dk] = m; }));
+    const vp = Object.keys(vr).sort().pop();
+    if (vp && (!prev || vp > prev)) { prev = vp; src = vr; if (!dg2) dg2 = String(vr[vp].e || vr[vp].s).length; }
+  }
   if (!prev) return [-1, -1, dg];
+  dg = dg2; rows = src;
   const last = rows[prev].e || rows[prev].s, n = Math.max(1, Math.min(60, Math.round((Date.parse(day) - Date.parse(prev)) / 86400000)));
   return kind === "end" ? [last, last + 800 * n, dg] : [Math.max(0, last - 1), last + 150 + 300 * n, dg];
 }
@@ -1514,19 +1525,25 @@ function periodText(from, to) {
   const d = daysOf(from, to), next = new Date(Date.parse(to + "T00:00:00Z") + 86400000).toISOString().slice(8, 10);
   return from.slice(0, 7) === to.slice(0, 7) && from.slice(8) === "01" && next === "01" ? new Date(from + "T00:00:00Z").toLocaleString("en-GB", {month: "long", year: "numeric", timeZone: "UTC"}) : d.length > 1 ? dmy(from) + " to " + dmy(to) : dmy(from);
 }
-/** Totals per driver, in the order of the rows. */
-function byDriver(rows) {
+const vkey = v => String(v || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+/** Totals per driver, or per vehicle (veh) so that a vehicle's month stays on one sheet when its driver changes. */
+function byDriver(rows, veh) {
   const by = [];
   rows.forEach(r => {
-    let b = by.find(x => x.u === r.u);
-    if (!b) by.push(b = {u: r.u, n: r.n, v: "", rows: [], days: 0, ms: 0, okm: 0, kd: 0, km: 0, p: 0, d: 0, miss: 0, typed: 0, ph: 0, bd: 0});
-    b.rows.push(r); b.days++; if (r.v && !b.v.split(", ").includes(r.v)) b.v += (b.v ? ", " : "") + r.v;
+    const key = veh ? vkey(r.v) || "u:" + r.u : r.u, other = veh ? r.n : r.v;
+    let b = by.find(x => x.u === key);
+    if (!b) by.push(b = {u: key, n: veh ? (vkey(r.v) ? r.v : "No vehicle no. (" + r.n + ")") : r.n, v: "", rows: [], days: 0, ms: 0, okm: 0, kd: 0, km: 0, p: 0, d: 0, miss: 0, typed: 0, ph: 0, bd: 0});
+    b.rows.push(r); if (other && !b.v.split(", ").includes(other)) b.v += (b.v ? ", " : "") + other;
     b.ms += r.ms; b.okm += r.okm || 0; b.kd += r.okm != null ? 1 : 0; b.km += r.km; b.p += r.pick.length; b.d += r.drop.length;
     b.miss += (r.s ? 0 : 1) + (r.en ? 0 : 1); b.typed += (r.s && r.ss === "drv" ? 1 : 0) + (r.en && r.se === "drv" ? 1 : 0); b.ph += (r.sp ? 1 : 0) + (r.ep ? 1 : 0); b.bd += r.bd;
   });
+  by.forEach(b => { b.rows.sort((x, y) => x.day.localeCompare(y.day) || x.f - y.f); b.days = new Set(b.rows.map(r => r.day)).size; });
+  if (veh) by.sort((a, b) => a.n.localeCompare(b.n));
   return by;
 }
-async function excelReport(from, to, data, step, full, only) {
+/** One line for every date: the duty of that date (two lines if two drivers drove that day), or an empty line. */
+const linesOf = (b, all) => all.flatMap(day => { const rs = b.rows.filter(r => r.day === day); return rs.length ? rs.map(r => ({day, r})) : [{day, r: null}]; });
+async function excelReport(from, to, data, step, full, only, veh) {
   const {rows, log} = data, T = XS, period = periodText(from, to), now = Date.now(), today = dayKey(now), all = daysOf(from, to);
   // photos, four at a time
   const imgs = {}, need = new Map();
@@ -1542,25 +1559,25 @@ async function excelReport(from, to, data, step, full, only) {
   const top = t => [{h: 24, c: [["Nag River Project – " + t, T.title]]}, {c: [[period + (to >= today ? " (data up to now)" : "") + (full ? "  |  Full data backup" : "") + "  |  Generated " + dmy(today) + " " + hm(now), T.note]]}, {c: []}];
   const H = a => ({h: 30, c: a.map(x => [x, T.head])}), dec = v => [Math.round(v * 10) / 10, T.dec], num = (v, src) => v ? [v, src === "drv" ? T.red : T.int] : ["", T.int];
   const hrs = ms => ms / 3600000, D = day => [xdate(day), T.date], tx = v => [v, T.text], md = v => [v, T.mid], who = a => a.map(e => (e.x || e.pl || "") + " " + hm(e.t)).join(", ");
-  const by = byDriver(rows), used = new Set(["summary", "daily", "meter photos", "movement log"]);
+  const by = byDriver(rows, veh), used = new Set(["summary", "daily", "meter photos", "movement log"]);
   // one sheet per driver: every date, to print and sign on one A4 page
   const drv = by.map(b => {
     let name = b.n.replace(/[\[\]:*?\/\\]/g, " ").replace(/^'+|'+$/g, "").trim().slice(0, 28) || "Driver", k = 2; const base = name;
     while (used.has(name.toLowerCase())) name = base + " " + k++; used.add(name.toLowerCase()); b.sheet = name;
-    const W = [12, 6, 8, 8, 27, 27, 11, 11, 9, 20], R0 = 7, info = (l1, v1, l2, v2) => ({h: 20, c: [[l1, T.infoL], ["", T.infoL], [v1, T.info], ["", T.info], ["", T.info], [l2, T.infoL], [v2, T.info], ["", T.info], ["", T.info], ["", T.info]]});
-    const lines = all.map((day, j) => {
-      const r = b.rows.find(x => x.day === day), at = R0 + j;
-      if (!r) return {h: 17, c: [[xdate(day), T.offD], [wday(day), T.offT]].concat(Array(7).fill(["", T.offT]), [[day > today ? "" : "No duty", T.offT]])};
+    const W = veh ? [12, 17, 8, 8, 23, 23, 11, 11, 9, 18] : [12, 6, 8, 8, 27, 27, 11, 11, 9, 20], R0 = 7, cut = veh ? 22 : 26, info = (l1, v1, l2, v2) => ({h: 20, c: [[l1, T.infoL], ["", T.infoL], [v1, T.info], ["", T.info], ["", T.info], [l2, T.infoL], [v2, T.info], ["", T.info], ["", T.info], ["", T.info]]});
+    const list = linesOf(b, all), lines = list.map(({day, r}, j) => {
+      const at = R0 + j;
+      if (!r) return {h: 17, c: [[xdate(day), T.offD], [veh ? "" : wday(day), T.offT]].concat(Array(7).fill(["", T.offT]), [[day > today ? "" : "No duty", T.offT]])};
       const p = who(r.pick), d = who(r.drop), bad = r.s && r.en && r.en < r.s;
       const rem = [bad ? "Check readings" : !r.s && !r.en ? "Readings missing" : !r.s ? "Start reading missing" : !r.en ? "End reading missing" : "", r.auto ? "Duty end by system" : "", r.bd ? "Vehicle problem" : ""].filter(Boolean).join("; ");
-      return {h: 3 + 14 * Math.max(1, Math.ceil(p.length / 26), Math.ceil(d.length / 26), Math.ceil(rem.length / 19)), c: [D(day), md(wday(day)), md(hm(r.f)), md(r.e ? hm(r.e) : ""), tx(p), tx(d), num(r.s, r.ss), num(r.en, r.se), [r.okm == null ? "" : r.okm, T.int, "IF(AND(ISNUMBER(G" + at + "),ISNUMBER(H" + at + ")),IF(H" + at + ">=G" + at + ",H" + at + "-G" + at + ',""),"")'], tx(rem)]};
+      return {h: 3 + 14 * Math.max(1, Math.ceil(p.length / cut), Math.ceil(d.length / cut), Math.ceil(rem.length / 17)), c: [D(day), veh ? tx(r.n) : md(wday(day)), md(hm(r.f)), md(r.e ? hm(r.e) : ""), tx(p), tx(d), num(r.s, r.ss), num(r.en, r.se), [r.okm == null ? "" : r.okm, T.int, "IF(AND(ISNUMBER(G" + at + "),ISNUMBER(H" + at + ")),IF(H" + at + ">=G" + at + ",H" + at + "-G" + at + ',""),"")'], tx(rem)]};
     });
-    const end = R0 + all.length - 1, tr = end + 1, sg = tr + 3;
-    b.from = R0; b.to = end;
+    const end = R0 + list.length - 1, tr = end + 1;
+    b.from = R0; b.to = end; b.cats = list.map(l => xdate(l.day)); b.vals = list.map(l => l.r && l.r.okm != null ? l.r.okm : null);
     const signRow = (a, h) => ({h: h || 20, c: [[a, T.sign], null, ["", T.line], ["", T.line], ["", T.line], null, [a, T.sign], ["", T.line], ["", T.line], ["", T.line]]});
-    return {name, onePage: Math.ceil(all.length / 31), widths: W, merge: ["A3:B3", "C3:E3", "G3:J3", "A4:B4", "C4:E4", "G4:J4", "A" + tr + ":F" + tr],
-      rows: [{h: 24, c: [["Vehicle Running Log Sheet", T.title]]}, {h: 16, c: [["Nag River Project", T.sub]]}, info("Driver", b.n, "Vehicle no.", b.v), info("Period", period, "Duty days", b.days), {h: 8, c: []},
-        H(["Date", "Day", "Start time", "End time", "Pickup", "Drop", "Start reading", "End reading", "Km (meter)", "Remarks"])].concat(lines, [
+    return {name, onePage: Math.ceil(list.length / 31), widths: W, merge: ["A3:B3", "C3:E3", "G3:J3", "A4:B4", "C4:E4", "G4:J4", "A" + tr + ":F" + tr],
+      rows: [{h: 24, c: [["Vehicle Running Log Sheet", T.title]]}, {h: 16, c: [["Nag River Project", T.sub]]}, veh ? info("Vehicle no.", b.n, "Driver(s)", b.v) : info("Driver", b.n, "Vehicle no.", b.v), info("Period", period, "Duty days", b.days), {h: 8, c: []},
+        H(["Date", veh ? "Driver" : "Day", "Start time", "End time", "Pickup", "Drop", "Start reading", "End reading", "Km (meter)", "Remarks"])].concat(lines, [
         {h: 20, c: [["Total km (meter)", T.totT]].concat(Array(7).fill(["", T.totT]), [[b.okm, T.totI, "SUM(I" + R0 + ":I" + end + ")"], ["", T.totT]])},
         {c: [[(b.typed ? "* Reading typed by the driver, not read from the photo.  " : "") + (b.miss ? "Days without both readings are not in the total km." : ""), T.note]]}, {h: 10, c: []},
         {h: 18, c: [["Driver", T.sub], null, null, null, null, null, ["Admin", T.sub]]}, signRow("Signature", 40), signRow("Name"), signRow("Date")])};
@@ -1568,11 +1585,11 @@ async function excelReport(from, to, data, step, full, only) {
   // Summary
   const F = ["days", "ms", "okm", "avg", "kd", "km", "ph", "miss", "typed", "p", "d", "bd"], tot = {}; F.forEach(f => tot[f] = by.reduce((s, b) => s + (b[f] || 0), 0));
   const sumRow = (b, ii, dd) => F.map(f => f === "ms" ? [Math.round(hrs(b.ms) * 10) / 10, dd] : f === "km" ? [Math.round(b.km * 10) / 10, dd] : f === "avg" ? [b.kd ? Math.round(b.okm / b.kd * 10) / 10 : "", dd] : [b[f], ii]);
-  const card = (l, v, dd) => [l, v, dd ? T.cardD : T.cardV], cards = [card("Drivers", by.length), card("Duty days", tot.days), card("Duty hours", Math.round(hrs(tot.ms) * 10) / 10, 1), card("Total km (meter)", tot.okm), card("Readings missing", tot.miss)];
+  const card = (l, v, dd) => [l, v, dd ? T.cardD : T.cardV], cards = [card(veh ? "Vehicles" : "Drivers", by.length), card("Duty days", tot.days), card("Duty hours", Math.round(hrs(tot.ms) * 10) / 10, 1), card("Total km (meter)", tot.okm), card("Readings missing", tot.miss)];
   const spans = [[0, 0], [1, 1], [2, 3], [4, 5], [6, 7]], cRow = f => { const c = []; spans.forEach(([a, z], j) => { for (let x = a; x <= z; x++) c[x] = x === a ? f(cards[j]) : ["", T.cardL]; }); return c; };
   const sr = top("Vehicle Report").concat([{h: 17, c: cRow(k => [k[0], T.cardL])}, {h: 32, c: cRow(k => [k[1], k[2]])}, {c: []},
-    H(["Driver", "Vehicle no.", "Duty days", "Duty hours", "Meter km", "Average km / day", "Days with both readings", "GPS km (approx.)", "Meter photos", "Readings missing", "Typed by driver", "Pickups", "Drops", "Vehicle problems"])],
-    by.map(b => ({h: 18, c: [[b.n, T.link], tx(b.v || "-")].concat(sumRow(b, T.int, T.dec))})), [{h: 18, c: [["Total", T.totT], ["", T.totT]].concat(sumRow(tot, T.totI, T.totD))},
+    H([veh ? "Vehicle no." : "Driver", veh ? "Driver(s)" : "Vehicle no.", "Duty days", "Duty hours", "Meter km", "Average km / day", "Days with both readings", "GPS km (approx.)", "Meter photos", "Readings missing", "Typed by driver", "Pickups", "Drops", "Vehicle problems"])],
+    by.map(b => ({h: 4 + 14 * Math.max(1, Math.ceil(b.n.length / 22), Math.ceil(b.v.length / 17)), c: [[b.n, T.link], tx(b.v || "-")].concat(sumRow(b, T.int, T.dec))})), [{h: 18, c: [["Total", T.totT], ["", T.totT]].concat(sumRow(tot, T.totI, T.totD))},
     {c: [["Meter km and its average count only days that have both a start and an end reading. GPS km is worked out by the phone and is approximate.", T.note]]}, {c: []}]);
   const merge = ["C4:D4", "E4:F4", "G4:H4", "C5:D5", "E5:F5", "G5:H5"], links = by.map((b, j) => ["A" + (8 + j), b.sheet]);
   const gaps = by.map(b => [b, b.rows.filter(r => !r.s || !r.en).map(r => +r.day.slice(8) + (from.slice(0, 7) === to.slice(0, 7) ? "" : "/" + +r.day.slice(5, 7)) + (r.s || r.en ? (r.s ? " (end)" : " (start)") : ""))]).filter(g => g[1].length);
@@ -1582,7 +1599,7 @@ async function excelReport(from, to, data, step, full, only) {
     sr.push({c: []});
   }
   const cr = sr.length; for (let x = 0; x < Math.ceil(by.length / 2) * 12; x++) sr.push({h: 15, c: []});
-  const charts = by.map((b, j) => ({row: cr + Math.floor(j / 2) * 12, col: j % 2 ? 6 : 0, w: j % 2 ? 570 : 505, h: 225, title: b.n + ": meter km per day", sheet: b.sheet, from: b.from, to: b.to, cat: "A", val: "I", cats: all.map(xdate), vals: all.map(day => { const r = b.rows.find(x => x.day === day); return r && r.okm != null ? r.okm : null; })}));
+  const charts = by.map((b, j) => ({row: cr + Math.floor(j / 2) * 12, col: j % 2 ? 6 : 0, w: j % 2 ? 570 : 505, h: 225, title: b.n + ": meter km per day", sheet: b.sheet, from: b.from, to: b.to, cat: "A", val: "I", cats: b.cats, vals: b.vals}));
   const sum = {name: "Summary", widths: [20, 16, 9, 10, 11, 11, 13, 11, 10, 10, 11, 9, 9, 10], rows: sr, merge, links, charts, onePage: 1, wide: true};
   // Daily
   const daily = {name: "Daily", freeze: 4, filter: true, widths: [12, 6, 16, 14, 8, 8, 8, 10, 17, 10, 17, 9, 9, 30, 30, 30, 34], rows: top("Daily Record").concat([H(["Date", "Day", "Driver", "Vehicle no.", "Duty start", "Duty end", "Hours", "Meter start", "Start reading from", "Meter end", "End reading from", "Meter km", "GPS km", "Pickups", "Drops", "Places reached", "Remarks"])],
@@ -1687,24 +1704,25 @@ function pdfPage() {
       ops.push("BT /F" + (o.b ? 1 : 0) + " " + n(z) + " Tf " + rgb(c) + " rg " + n(x) + " " + n(842 - y) + " Td (" + t.replace(/[\\()]/g, "\\$&") + ") Tj ET");
     }};
 }
-function signPdf(from, to, data) {
-  const by = byDriver(data.rows), all = daysOf(from, to), period = periodText(from, to), today = dayKey(Date.now()), pages = [], L = 40, R = 555, GR = "9AA8A6";
-  const cols = [["Date", 80], ["Day", 45], ["Start time", 70], ["End time", 70], ["Start reading", 90], ["End reading", 90], ["Km (meter)", 70]], fmt = v => v.toLocaleString("en-IN");
+function signPdf(from, to, data, veh) {
+  const by = byDriver(data.rows, veh), all = daysOf(from, to), period = periodText(from, to), today = dayKey(Date.now()), pages = [], L = 40, R = 555, GR = "9AA8A6";
+  const cols = veh ? [["Date", 68], ["Day", 34], ["Driver", 100], ["Start time", 55], ["End time", 55], ["Start reading", 78], ["End reading", 78], ["Km (meter)", 47]]
+    : [["Date", 80], ["Day", 45], ["Start time", 70], ["End time", 70], ["Start reading", 90], ["End reading", 90], ["Km (meter)", 70]], fmt = v => v.toLocaleString("en-IN"), nc = cols.length, kmW = cols[nc - 1][1];
   by.forEach(b => {
-    const n = Math.ceil(all.length / 31);
+    const lines = linesOf(b, all), n = Math.ceil(lines.length / 31);
     for (let k = 0; k < n; k++) {
-      const p = pdfPage(), days = all.slice(k * 31, k * 31 + 31), last = k === n - 1; pages.push(p);
+      const p = pdfPage(), part = lines.slice(k * 31, k * 31 + 31), last = k === n - 1; pages.push(p);
       p.text("Vehicle Running Log Sheet", L, 52, {z: 17, b: 1, c: "0A5C64"}); p.text("Nag River Project", R, 52, {z: 11, b: 1, a: "right"}); p.line(L, 61, R, 61, "0A6C74", 1.5);
-      [["Driver", b.n, "Vehicle no.", b.v], ["Period", period, "Duty days", b.days + (n > 1 ? "   (page " + (k + 1) + " of " + n + ")" : "")]].forEach((r, i) => { const y = 70 + i * 20; [[0, 65, 1], [65, 205], [270, 75, 1], [345, 170]].forEach(([x, w, g], j) => { p.rect(L + x, y, w, 20, g ? "E3EFEE" : "FFFFFF", GR); p.text(r[j], L + x + 6, y + 13.5, {b: g ? 0 : 1, z: g ? 9 : 10, max: w - 12}); }); });
+      [veh ? ["Vehicle no.", b.n, "Driver(s)", b.v] : ["Driver", b.n, "Vehicle no.", b.v], ["Period", period, "Duty days", b.days + (n > 1 ? "   (page " + (k + 1) + " of " + n + ")" : "")]].forEach((r, i) => { const y = 70 + i * 20; [[0, 65, 1], [65, 205], [270, 75, 1], [345, 170]].forEach(([x, w, g], j) => { p.rect(L + x, y, w, 20, g ? "E3EFEE" : "FFFFFF", GR); p.text(r[j], L + x + 6, y + 13.5, {b: g ? 0 : 1, z: g ? 9 : 10, max: w - 12}); }); });
       let y = 120, x = L; const rh = 16.2;
-      cols.forEach(([t, w]) => { p.rect(x, y, w, 20, "0A6C74", GR); p.text(t, x + w / 2, y + 13.5, {b: 1, z: 9, c: "FFFFFF", a: "center"}); x += w; }); y += 20;
-      days.forEach(day => {
-        const r = b.rows.find(q => q.day === day), rd = (v, src) => v ? fmt(v) + (src === "drv" ? "*" : "") : "";
-        const c = [dmy(day), wday(day)].concat(r ? [hm(r.f), r.e ? hm(r.e) : "", rd(r.s, r.ss), rd(r.en, r.se), r.okm == null ? "" : fmt(r.okm)] : day > today ? ["", "", "", "", ""] : ["-", "-", "-", "-", "-"]);
-        x = L; cols.forEach(([, w], i) => { p.rect(x, y, w, rh, r ? "FFFFFF" : "F4F6F6", GR); const right = r && i > 3; p.text(c[i], right ? x + w - 10 : x + w / 2, y + 11.6, {z: 9.2, a: right ? "right" : "center", c: r ? "1C2B2A" : "8A9694"}); x += w; }); y += rh;
+      cols.forEach(([t, w]) => { p.rect(x, y, w, 20, "0A6C74", GR); p.text(t, x + w / 2, y + 13.5, {b: 1, z: 9, c: "FFFFFF", a: "center", max: w - 4}); x += w; }); y += 20;
+      part.forEach(({day, r}) => {
+        const rd = (v, src) => v ? fmt(v) + (src === "drv" ? "*" : "") : "", gap = day > today ? "" : "-";
+        const c = [dmy(day), wday(day)].concat(veh ? [r ? r.n : gap] : [], r ? [hm(r.f), r.e ? hm(r.e) : "", rd(r.s, r.ss), rd(r.en, r.se), r.okm == null ? "" : fmt(r.okm)] : [gap, gap, gap, gap, gap]);
+        x = L; cols.forEach(([, w], i) => { p.rect(x, y, w, rh, r ? "FFFFFF" : "F4F6F6", GR); const right = r && i >= nc - 3; p.text(c[i], right ? x + w - 8 : x + w / 2, y + 11.6, {z: 9.2, a: right ? "right" : "center", c: r ? "1C2B2A" : "8A9694", max: w - 6, bg: "#fff"}); x += w; }); y += rh;
       });
       if (!last) { p.text("Continued on the next page", R, y + 14, {z: 8, c: "5F6F6D", a: "right"}); continue; }
-      p.rect(L, y, 445, 20, "E3EFEE", GR); p.rect(L + 445, y, 70, 20, "E3EFEE", GR); p.text("Total km (as per meter)", L + 435, y + 13.5, {b: 1, z: 10, a: "right"}); p.text(fmt(b.okm), R - 10, y + 13.5, {b: 1, z: 10, a: "right"}); y += 20;
+      p.rect(L, y, 515 - kmW, 20, "E3EFEE", GR); p.rect(L + 515 - kmW, y, kmW, 20, "E3EFEE", GR); p.text("Total km (as per meter)", L + 505 - kmW, y + 13.5, {b: 1, z: 10, a: "right"}); p.text(fmt(b.okm), R - 8, y + 13.5, {b: 1, z: 10, a: "right"}); y += 20;
       const note = [b.typed ? "* Reading typed by the driver." : "", b.miss ? "Days without both readings are not in the total." : ""].filter(Boolean).join("  "); if (note) p.text(note, L, y + 11, {z: 8, c: "5F6F6D"});
       y = Math.min(y + 24, 712);
       [["Driver", L], ["Admin", L + 265]].forEach(([t, sx]) => { p.rect(sx, y, 250, 86, null, GR); p.text(t, sx + 8, y + 14, {b: 1, z: 10, c: "0A5C64"}); [["Signature", 46], ["Name", 63], ["Date", 79]].forEach(([l, dy]) => { p.text(l, sx + 8, y + dy, {z: 9, c: "5F6F6D"}); p.line(sx + 58, y + dy + 1.5, sx + 240, y + dy + 1.5, GR); }); });
@@ -1718,26 +1736,28 @@ const monthEnd = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).toISOSt
 function exportAsk(m) {
   if (!A.saveChunk) { toast("Iske liye is phone pe naya app (v1.8) chahiye. Settings → Abhi update check karo.", 6000); return; }
   if (exportRun.busy) return;
-  const cur = dayKey(Date.now()).slice(0, 7), prev = lastMonth(), ds = Object.entries(users).filter(([, u]) => u && u.role === "driver").sort((a, b) => a[1].name.localeCompare(b[1].name));
-  let who = "";
+  const cur = dayKey(Date.now()).slice(0, 7), prev = lastMonth(), ds = Object.entries(users).filter(([, u]) => u && u.role === "driver" && !u.hidden).sort((a, b) => a[1].name.localeCompare(b[1].name));
+  let who = "", veh = false;
   const s = sheet('<h3>📤 Report banao</h3><div class="chips" id="x-mon"><span class="chip" data-m="' + prev + '">Pichla mahina</span><span class="chip" data-m="' + cur + '">Is mahine</span></div>' +
     '<div class="row"><div><label>Kab se</label><input type="date" id="x-from"></div><div><label>Kab tak</label><input type="date" id="x-to"></div></div>' +
     '<label>Driver</label><div class="chips" id="x-drv"><span class="chip on" data-u="">Sab drivers</span>' + ds.map(([u, d]) => '<span class="chip" data-u="' + esc(u) + '">' + esc(d.name) + "</span>").join("") + "</div>" +
-    '<button class="btn" id="x-pdf">📄 PDF sign sheet (har driver ka ek page)</button><button class="btn sec" id="x-xl">📗 Excel poori report (photos ke saath)</button><button class="btn sec" id="x-full">📦 Poora data backup (Excel + GPS route + saari photos)</button>');
+    '<label>Sign sheet kiske naam se</label><div class="chips" id="x-grp"><span class="chip on" data-g="">Har driver ki</span><span class="chip" data-g="1">Har gaadi ki (driver badla ho to)</span></div>' +
+    '<button class="btn" id="x-pdf">📄 PDF sign sheet (ek page har driver / gaadi ka)</button><button class="btn sec" id="x-xl">📗 Excel poori report (photos ke saath)</button><button class="btn sec" id="x-full">📦 Poora data backup (Excel + GPS route + saari photos)</button>');
   const q = k => s.querySelector(k), mark = () => q("#x-mon").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", q("#x-from").value === c.dataset.m + "-01" && q("#x-to").value === monthEnd(c.dataset.m)));
   const setM = v => { q("#x-from").value = v + "-01"; q("#x-to").value = monthEnd(v); mark(); };
   setM(m || cur); q("#x-from").onchange = q("#x-to").onchange = mark;
   q("#x-mon").onclick = e => { if (e.target.dataset.m) setM(e.target.dataset.m); };
   q("#x-drv").onclick = e => { if (e.target.dataset.u == null) return; who = e.target.dataset.u; q("#x-drv").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c === e.target)); };
+  q("#x-grp").onclick = e => { if (e.target.dataset.g == null) return; veh = !!e.target.dataset.g; q("#x-grp").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c === e.target)); };
   const go = kind => {
     const from = q("#x-from").value, to = q("#x-to").value;
     if (!from || !to || from > to) { toast("Dates theek se chuno: \"Kab se\" pehle, \"Kab tak\" baad mein."); return; }
     if (daysOf(from, to).length > 93) { toast("Ek baar mein 3 mahine tak ki report banti hai."); return; }
-    closeSheet(); exportRun(kind, from, to, who);
+    closeSheet(); exportRun(kind, from, to, who, "", veh);
   };
   q("#x-pdf").onclick = () => go("pdf"); q("#x-xl").onclick = () => go("xlsx"); q("#x-full").onclick = () => go("full");
 }
-async function exportRun(kind, from, to, only, btnSel) {
+async function exportRun(kind, from, to, only, btnSel, veh) {
   if (exportRun.busy) return;
   exportRun.busy = true;
   const btn = $(btnSel || "#rp-xlsx"), old = btn.textContent; btn.disabled = true;
@@ -1748,9 +1768,9 @@ async function exportRun(kind, from, to, only, btnSel) {
     if (!data.rows.length && !full) throw new Error("In dates ka koi duty data nahi mila.");
     const miss = data.rows.reduce((s, r) => s + (r.s ? 0 : 1) + (r.en ? 0 : 1), 0), wait = data.rows.reduce((s, r) => s + r.wait, 0);
     if (!full && (miss || wait) && !(await ask((miss ? miss + " meter readings khali hain.\n" : "") + (wait ? wait + " photo readings confirm baaki hain.\n" : "") + "Sign karwane se pehle ye theek kar lo to km poore aayenge.", "Phir bhi banao"))) return;
-    const name = (kind === "pdf" ? "Log_Sheet_" : full ? "Full_Data_" : "Vehicle_Report_") + (only ? ((users[only] || {}).name || "Driver").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") + "_" : "").replace(/^_$/, "") + (from.slice(8) === "01" && to === monthEnd(from.slice(0, 7)) ? from.slice(0, 7) : from + "_to_" + to);
-    if (kind === "pdf") shareParts(name + ".pdf", "application/pdf", signPdf(from, to, data));
-    else shareParts(name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", await excelReport(from, to, data, step, full, only));
+    const name = (kind === "pdf" ? "Log_Sheet_" : full ? "Full_Data_" : "Vehicle_Report_") + (only ? ((users[only] || {}).name || "Driver").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") + "_" : "").replace(/^_$/, "") + (veh ? "by_vehicle_" : "") + (from.slice(8) === "01" && to === monthEnd(from.slice(0, 7)) ? from.slice(0, 7) : from + "_to_" + to);
+    if (kind === "pdf") shareParts(name + ".pdf", "application/pdf", signPdf(from, to, data, veh));
+    else shareParts(name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", await excelReport(from, to, data, step, full, only, veh));
     if (full && !only) bkDone = {from, to};
     const lm = lastMonth(); if (!only && from <= lm + "-01" && to >= monthEnd(lm)) { localStorage.repDone = lm; renderRepNote(); }
   } catch (e) { toast(msg(e), 6000); }
@@ -1876,6 +1896,55 @@ $("#st-out").onclick = e => {
   const d = e.target.dataset && e.target.dataset.del; if (d && !e.target.disabled) storDelete(+d);
 };
 
+// ---------------------------------------------------------------- stand-in driver (badli): someone else drives a driver's vehicle for a day, some days or for good
+function subSheet(id) {
+  const x = users[id], today = dayKey(Date.now());
+  let mode = "today";
+  const HINT = {today: "Kal ye login apne aap band ho jayega. " + x.name + " ka login chalu rahega.", date: "Is date ke baad ye login apne aap band ho jayega. " + x.name + " ka login chalu rahega.", perm: x.name + " ka login band ho jayega. Uska purana data aur reports waise hi rahenge."};
+  const s = sheet("<h3>🔁 " + esc(x.name) + ' ki jagah badli driver</h3><p class="muted">Naye driver ka alag login banega. Gaadi wahi rahegi, isliye meter ka hisaab gaadi ke saath chalta rahega.</p>' +
+    '<label>Badli driver ka naam</label><input id="b-n"><label>Mobile</label><input id="b-p" type="tel"><label>Vehicle no.</label><input id="b-v" autocapitalize="characters" value="' + esc(x.vehicle || "") + '">' +
+    '<label>Kab tak</label><div class="chips" id="b-m"><span class="chip on" data-m="today">Sirf aaj</span><span class="chip" data-m="date">Is date tak</span><span class="chip" data-m="perm">Hamesha ke liye</span></div>' +
+    '<input type="date" id="b-d" class="hidden" min="' + today + '"><p class="muted" id="b-h">' + esc(HINT.today) + '</p><button class="btn" id="b-s">Login banao</button><div class="err" id="b-e"></div>');
+  const q = k => s.querySelector(k);
+  q("#b-m").onclick = e => { const m = e.target.dataset.m; if (!m) return; mode = m; q("#b-m").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c === e.target)); q("#b-d").classList.toggle("hidden", m !== "date"); q("#b-h").textContent = HINT[m]; };
+  q("#b-s").onclick = async () => {
+    const name = q("#b-n").value.trim(), phone = q("#b-p").value.trim(), veh = q("#b-v").value.trim().toUpperCase(), until = mode === "today" ? today : mode === "date" ? q("#b-d").value : "";
+    if (!name) { q("#b-e").textContent = "Badli driver ka naam daalein"; return; }
+    if (mode === "date" && (!until || until < today)) { q("#b-e").textContent = "Date chuno (aaj ya aage ki)"; return; }
+    q("#b-s").disabled = true;
+    try {
+      const c = await makeLogin(name.split(/\s+/)[0]);
+      const rec = {name, phone, vehicle: veh, role: "driver", active: true, loginId: c.id, created: Date.now(), createdBy: S.name, sub: id};
+      if (until) rec.until = until;
+      await change("PUT", "users/" + c.uid, rec, "Badli driver: " + name + " (" + x.name + " ki jagah, " + (until ? dmy(until) + " tak" : "hamesha ke liye") + ")");
+      users[c.uid] = rec;
+      if (until) { await api("PATCH", "users/" + id, {away: until, awayBy: c.uid}); x.away = until; x.awayBy = c.uid; }
+      else { await change("PATCH", "users/" + id, {active: false}, "Band kiya (uski jagah " + name + " aaya): " + x.name); x.active = false; }
+      renderDrivers(); loadBase(); if (tab === "live") renderLive();
+      showCreds(name, c, false);
+    } catch (e) { q("#b-e").textContent = msg(e); q("#b-s").disabled = false; }
+  };
+}
+/** A stand-in's login ends by itself after its last day, and the regular driver is no longer shown as away. Any admin's app does this when it is opened. */
+async function expireSubs() {
+  const today = dayKey(Date.now()); let changed = false;
+  for (const [id, x] of Object.entries(users)) {
+    if (!x || x.role !== "driver") continue;
+    if (x.active && x.until && x.until < today && !(live[id] && live[id].d)) {
+      try { await change("PATCH", "users/" + id, {active: false}, "Badli ka time poora hua (" + dmy(x.until) + " tak tha), login apne aap band: " + x.name); x.active = false; changed = true; } catch (e) {}
+    }
+    if (x.away && x.away < today) { try { await api("PATCH", "users/" + id, {away: null, awayBy: null}); delete x.away; delete x.awayBy; changed = true; } catch (e) {} }
+  }
+  if (changed) { if (tab === "live") renderLive(); if (tab === "drivers") renderDrivers(); }
+}
+const ddmm = day => day.slice(8) + "-" + day.slice(5, 7);
+/** Pills beside a driver's name: stand-in till a date, or away with a stand-in. */
+function subPills(x) {
+  const today = dayKey(Date.now());
+  return (x.sub ? ' <span class="pill o">Badli' + (x.until ? " · " + ddmm(x.until) + " tak" : "") + (users[x.sub] ? " · " + esc(users[x.sub].name) + " ki jagah" : "") + "</span>" : "") +
+    (x.away && x.away >= today ? ' <span class="pill o">Chhutti · ' + ddmm(x.away) + " tak" + (users[x.awayBy] ? " · badli " + esc(users[x.awayBy].name) : "") + "</span>" : "");
+}
+
 // ---------------------------------------------------------------- drivers and admins
 async function makeLogin(base) {
   const pin = String(100000 + rnd(900000));
@@ -1890,39 +1959,60 @@ async function makeLogin(base) {
 }
 function showCreds(name, c, admin) {
   const text = "Nag River Drivers app\nLogin ID: " + c.id + "\n" + (admin ? "Password: " : "PIN: ") + c.pin + "\n\n" +
-    (admin ? "App kholkar ye Login ID aur Password daalein." : "App kholkar ye daalein. Subah DUTY START aur shaam ko DUTY END dabayein.");
+    (admin ? "App kholkar ye Login ID aur Password daalein." : "App kholkar ye daalein. Subah DUTY START aur shaam ko DUTY END dabayein.") + "\n\nApp phone mein nahi hai to yahan se install karein:\n" + UPDATES + "NagRiverDrivers.apk";
   const r = sheet("<h3>" + esc(name) + ' ka login ban gaya</h3><div class="cred">Login ID: <b>' + esc(c.id) + "</b><br>" + (admin ? "Password" : "PIN") + ": <b>" + esc(c.pin) + '</b></div><p class="muted">Ye abhi note kar lo ya bhej do. Baad mein dobara nahi dikhega.</p><button class="btn" id="c-sh">WhatsApp / Share</button><button class="btn sec" id="c-ok">Ho gaya</button>');
   r.querySelector("#c-sh").onclick = () => A.shareText(text);
   r.querySelector("#c-ok").onclick = closeSheet;
 }
 function renderDrivers() {
-  const d = Object.entries(users).filter(([, x]) => x.role === "driver").sort((a, b) => (b[1].active ? 1 : 0) - (a[1].active ? 1 : 0) || String(a[1].name).localeCompare(b[1].name));
-  $("#dr-list").innerHTML = d.length ? d.map(([id, x]) => '<div class="drv"><div class="b"><div class="n">' + esc(x.name) + ' <span class="pill ' + (x.active ? "g" : "r") + '">' + (x.active ? "Active" : "Band") + "</span></div>" +
+  const row = ([id, x]) => '<div class="drv"><div class="b"><div class="n">' + esc(x.name) + ' <span class="pill ' + (x.active ? "g" : "r") + '">' + (x.active ? "Active" : "Band") + "</span>" + subPills(x) + "</div>" +
     "<small>Login ID: <b>" + esc(x.loginId) + "</b></small><small>Mobile: " + esc(x.phone || "-") + " · Vehicle: " + esc(x.vehicle || "-") + "</small></div>" +
-    '<div class="bt"><button class="btn small sec" data-edit="' + id + '">Edit</button><button class="btn small ' + (x.active ? "red" : "") + '" data-toggle="' + id + '">' + (x.active ? "Band karo" : "Chalu karo") + "</button></div></div>").join("")
-    : '<div class="card muted">Abhi koi driver nahi</div>';
-  const ad = Object.entries(users).filter(([, x]) => x.role === "admin" || x.role === "master").sort((a, b) => (a[1].role === "master" ? 0 : 1) - (b[1].role === "master" ? 0 : 1));
+    '<div class="bt"><button class="btn small sec" data-edit="' + id + '">Edit</button>' + (x.active ? '<button class="btn small sec" data-sub="' + id + '">Badli</button>' : "") + '<button class="btn small ' + (x.active ? "red" : "") + '" data-toggle="' + id + '">' + (x.active ? "Band karo" : "Chalu karo") + "</button>" +
+    (x.active ? "" : '<button class="btn small sec" data-hide="' + id + '">Hatao</button>') + "</div></div>";
+  const d = Object.entries(users).filter(([, x]) => x.role === "driver" && !x.hidden).sort((a, b) => String(a[1].name).localeCompare(b[1].name)), on = d.filter(([, x]) => x.active), off = d.filter(([, x]) => !x.active);
+  const wasOpen = $("#dr-old") && $("#dr-old").open;
+  $("#dr-list").innerHTML = (on.length ? on.map(row).join("") : '<div class="card muted">Abhi koi active driver nahi</div>') +
+    (off.length ? '<details id="dr-old"' + (wasOpen ? " open" : "") + ' style="margin:4px 0 12px"><summary class="muted" style="padding:10px 4px;font-weight:600">Band drivers (' + off.length + ")</summary>" + off.map(row).join("") + "</details>" : "");
+  const ad = Object.entries(users).filter(([, x]) => (x.role === "admin" || x.role === "master") && !x.hidden).sort((a, b) => (a[1].role === "master" ? 0 : 1) - (b[1].role === "master" ? 0 : 1));
   $("#ad-list").innerHTML = ad.map(([id, x]) => '<div class="item"><span class="b"><b>' + esc(x.name) + "</b> (" + esc(x.loginId) + ") " + (x.role === "master" ? '<span class="pill g">Master</span>' : "") + (x.active ? "" : '<span class="pill r">Band</span>') + (x.mustChange ? '<span class="pill o">abhi login nahi kiya</span>' : "") + "</span>" +
-    (id === S.uid ? '<span class="pill">Aap</span>' : isMaster() && x.role !== "master" ? '<button class="btn small sec" data-toggle="' + id + '">' + (x.active ? "Band karo" : "Chalu karo") + "</button>" : "") + "</div>").join("");
+    (id === S.uid ? '<span class="pill">Aap</span>' : isMaster() && x.role !== "master" ? '<button class="btn small sec" data-toggle="' + id + '">' + (x.active ? "Band karo" : "Chalu karo") + "</button>" + (x.active ? "" : '<button class="btn small sec" data-hide="' + id + '">Hatao</button>') : "") + "</div>").join("");
   $("#ad-add").classList.toggle("hidden", !isMaster());
 }
 $("#t-drivers").onclick = async e => {
-  const t = e.target.closest("[data-toggle]"), ed = e.target.closest("[data-edit]");
+  const t = e.target.closest("[data-toggle]"), ed = e.target.closest("[data-edit]"), sb = e.target.closest("[data-sub]"), hd = e.target.closest("[data-hide]");
   if (t) {
     const id = t.dataset.toggle, x = users[id];
     if (!(await ask((x.active ? "Band karein: " : "Chalu karein: ") + x.name + "?" + (x.active ? "\nIs login se app chalna band ho jayega." : ""), x.active ? "Band karo" : "Chalu karo", x.active))) return;
-    try { await change("PATCH", "users/" + id, {active: !x.active}, (x.active ? "Band kiya: " : "Chalu kiya: ") + x.name); x.active = !x.active; renderDrivers(); loadBase(); toast("Ho gaya"); } catch (er) { toast(msg(er)); }
+    const up = x.active ? {active: false} : {active: true, until: null}; // switched on again by hand: no end date
+    try { await change("PATCH", "users/" + id, up, (x.active ? "Band kiya: " : "Chalu kiya: ") + x.name); x.active = !x.active; if (x.active) delete x.until; renderDrivers(); loadBase(); toast("Ho gaya"); } catch (er) { toast(msg(er)); }
   }
   if (ed) editDriver(ed.dataset.edit);
+  if (sb) subSheet(sb.dataset.sub);
+  if (hd) {
+    const id = hd.dataset.hide, x = users[id];
+    if (!(await ask("List se hatayein: " + x.name + "?\nIska purana data aur reports waise hi rahenge. Galti se hata diya to Master \"Badlav ka record\" se wapas la sakta hai.", "Hatao", true))) return;
+    try { await change("PATCH", "users/" + id, {hidden: true}, "List se hataya: " + x.name); x.hidden = true; renderDrivers(); loadBase(); toast("List se hat gaya"); } catch (er) { toast(msg(er)); }
+  }
 };
 function editDriver(id) {
-  const x = users[id];
-  const s = sheet("<h3>" + esc(x.name) + '</h3><label>Naam</label><input id="e-n" value="' + esc(x.name) + '"><label>Mobile</label><input id="e-p" type="tel" value="' + esc(x.phone || "") + '"><label>Vehicle no.</label><input id="e-v" autocapitalize="characters" value="' + esc(x.vehicle || "") + '"><button class="btn" id="e-s">Save</button>' +
+  const x = users[id], today = dayKey(Date.now()), away = x.away && x.away >= today;
+  const s = sheet("<h3>" + esc(x.name) + '</h3><label>Naam</label><input id="e-n" value="' + esc(x.name) + '"><label>Mobile</label><input id="e-p" type="tel" value="' + esc(x.phone || "") + '"><label>Vehicle no.</label><input id="e-v" autocapitalize="characters" value="' + esc(x.vehicle || "") + '">' +
+    (x.sub && x.active ? '<label>Badli login kab tak chalega (khali = hamesha)</label><input type="date" id="e-u" value="' + esc(x.until || "") + '">' : "") + '<button class="btn" id="e-s">Save</button>' +
+    (away ? '<button class="btn sec" id="e-back">✓ Wapas aa gaya (chhutti khatam)</button>' : "") +
     (x.active ? '<button class="btn sec" id="e-pin">PIN bhool gaya? Naya Login/PIN banao</button>' : ""));
   s.querySelector("#e-s").onclick = async () => {
     const up = {name: s.querySelector("#e-n").value.trim() || x.name, phone: s.querySelector("#e-p").value.trim(), vehicle: s.querySelector("#e-v").value.trim().toUpperCase()};
-    try { await change("PATCH", "users/" + id, up, "Driver edit: " + x.name); Object.assign(x, up); closeSheet(); renderDrivers(); toast("Save ho gaya. Driver ka app agli baar khulne par naya naam/vehicle lega."); } catch (er) { toast(msg(er)); }
+    const eu = s.querySelector("#e-u");
+    if (eu) { if (eu.value && eu.value < today) { toast("Date aaj ya aage ki chuno"); return; } up.until = eu.value || null; }
+    try {
+      await change("PATCH", "users/" + id, up, "Driver edit: " + x.name); Object.assign(x, up); if (!x.until) delete x.until;
+      // the regular driver stays "away" as long as the stand-in's login runs
+      const reg = eu && users[x.sub]; if (reg && reg.awayBy === id && up.until) { await api("PATCH", "users/" + x.sub, {away: up.until}); reg.away = up.until; }
+      closeSheet(); renderDrivers(); toast("Save ho gaya. Driver ka app agli baar khulne par naya naam/vehicle lega.");
+    } catch (er) { toast(msg(er)); }
   };
+  const bk = s.querySelector("#e-back");
+  if (bk) bk.onclick = async () => { try { await api("PATCH", "users/" + id, {away: null, awayBy: null}); delete x.away; delete x.awayBy; closeSheet(); renderDrivers(); toast("Theek hai"); } catch (er) { toast(msg(er)); } };
   const pb = s.querySelector("#e-pin");
   if (pb) pb.onclick = async () => {
     if (!(await ask(x.name + " ka naya Login ID aur PIN banayein?\nPurana login band ho jayega.", "Naya banao"))) return;

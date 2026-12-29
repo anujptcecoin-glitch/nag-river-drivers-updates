@@ -1,10 +1,10 @@
 {
-  "web": 9,
-  "webSha": "50feb6b628e12dbcbc5c04e060774add684fa5d4e40950788d3ddadc3e636d89",
+  "web": 10,
+  "webSha": "addd928c66617651a272cee91cdb188511e77aa8e72deaa8503aa5170619e69a",
   "webMinApk": 8,
   "apk": 9,
   "apkName": "1.8",
   "apkSha": "565bb11e15afcb3a33071ce5a160b59db5eff785d86406d011bff9525d617df8",
   "apkBytes": 22698013,
-  "published": "2026-12-29 11:14 UTC"
+  "published": "2026-12-29 11:15 UTC"
 }
