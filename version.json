@@ -2,9 +2,9 @@
   "web": 12,
   "webSha": "77665eaa6e2a298a2c8947c2845495765e9ae67141ac093404d868bdc5c67128",
   "webMinApk": 8,
-  "apk": 9,
-  "apkName": "1.8",
-  "apkSha": "565bb11e15afcb3a33071ce5a160b59db5eff785d86406d011bff9525d617df8",
-  "apkBytes": 22698013,
-  "published": "2026-12-30 11:23 UTC"
+  "apk": 13,
+  "apkName": "1.9",
+  "apkSha": "fe65c064bbebc3e67eb003ffcfb77e369edcb3318df5fff64e8802049e9b5e6d",
+  "apkBytes": 22725413,
+  "published": "2026-12-30 13:46 UTC"
 }
