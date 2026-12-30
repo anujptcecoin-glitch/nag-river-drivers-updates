@@ -14,6 +14,7 @@ body.noscroll{overflow:hidden}
 .hidden{display:none!important}
 h1,h2,h3,p{margin:0}
 button{font:inherit;cursor:pointer;color:inherit}
+button:focus,a:focus,summary:focus,[tabindex]:focus{outline:0}
 svg.ic{flex:none;vertical-align:-.2em}
 svg.wt{color:var(--warn);margin-left:2px}
 .fold>summary{list-style:none;display:flex;align-items:center;gap:6px;padding:10px 4px;font-weight:600;color:var(--muted);cursor:pointer}
@@ -89,6 +90,7 @@ textarea{min-height:110px;line-height:1.5}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .chips.hs{flex-wrap:nowrap;overflow-x:auto;margin:0;padding:2px 12px 10px;scrollbar-width:none}
 .chips.hs::-webkit-scrollbar{display:none}
+.pinrow{display:flex;gap:6px;align-items:flex-start}
 .chip{border:1.5px solid var(--line);background:#fff;border-radius:20px;padding:7px 14px;font-size:14px;font-weight:500;color:var(--ink2);white-space:nowrap;flex:none;display:inline-flex;align-items:center;gap:6px}
 .chip.on{background:var(--brand);color:#fff;border-color:var(--brand)}
 .chip:active{background:var(--brand-l)}
@@ -106,7 +108,7 @@ textarea{min-height:110px;line-height:1.5}
 .list .item{display:flex;gap:10px;padding:11px 0;border-bottom:1px solid var(--line2);align-items:center}
 .list .item:last-child{border-bottom:0}
 .item .t{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;min-width:46px}
-.item .b{flex:1;min-width:0;overflow-wrap:anywhere}
+.item .b{flex:1;min-width:0;overflow-wrap:break-word;overflow-wrap:anywhere}
 .item .b small{display:block;color:var(--muted);font-size:12.5px}
 .card.pad0 .list .item{padding:12px 14px}
 .empty{text-align:center;color:var(--muted);padding:26px 16px;font-size:14px}
@@ -161,7 +163,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .prof small{display:block;color:var(--muted);font-size:13px}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;background:var(--brand-ll);border-radius:13px;padding:12px 14px;margin-bottom:4px}
 .kv span{color:var(--muted)}
-.kv b{font-weight:600;overflow-wrap:anywhere}
+.kv b{font-weight:600;overflow-wrap:break-word;overflow-wrap:anywhere}
 .cred{background:var(--brand-ll);border:1.5px dashed #A9CDD0;border-radius:14px;padding:14px;font-size:15px;margin-top:4px;line-height:1.9}
 .cred b{font-family:ui-monospace,"Roboto Mono",monospace;font-size:21px;letter-spacing:1.5px;color:var(--brand-dd)}
 
@@ -224,7 +226,7 @@ body.v-driver #toast,body.v-login #toast{bottom:28px}
 .msgbox{background:#fff;border-radius:20px;padding:14px 14px 14px 16px;margin-bottom:12px;box-shadow:0 0 0 2px var(--info),0 8px 22px rgba(29,95,209,.2)}
 .msgbox .mh{display:flex;align-items:center;gap:8px;color:var(--info);font-weight:700;font-size:13.5px}
 .msgbox .mh span{color:var(--muted);font-weight:400;margin-left:auto}
-.msgbox .tx{font-size:20px;font-weight:700;margin:8px 0 12px;line-height:1.35;overflow-wrap:anywhere}
+.msgbox .tx{font-size:20px;font-weight:700;margin:8px 0 12px;line-height:1.35;overflow-wrap:break-word;overflow-wrap:anywhere}
 .check{display:flex;gap:10px;align-items:center;padding:11px 12px;border-radius:14px;background:var(--bad-l);color:#7F1D1D;margin-bottom:12px;font-size:14.5px;font-weight:500;line-height:1.35}
 .check span{flex:1}
 .check .btn.small{background:var(--bad);color:#fff;padding:10px 14px;font-size:14px}
@@ -237,7 +239,7 @@ body.v-driver #toast,body.v-login #toast{bottom:28px}
 .setup p{font-size:16.5px;line-height:1.55;margin:10px 0 4px;color:var(--ink2)}
 .setup .skip{background:none;border:0;color:var(--muted);font-size:15px;padding:14px;margin-top:6px;width:100%;font-weight:500}
 .picks{display:grid;grid-template-columns:1fr 1fr;gap:9px}
-.picks .pick{display:flex;align-items:center;min-height:56px;width:100%;padding:10px 14px;border:1.5px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);font-size:16.5px;font-weight:600;text-align:left;line-height:1.25;overflow-wrap:anywhere}
+.picks .pick{display:flex;align-items:center;min-height:56px;width:100%;padding:10px 14px;border:1.5px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);font-size:16.5px;font-weight:600;text-align:left;line-height:1.25;overflow-wrap:break-word;overflow-wrap:anywhere}
 .picks .pick:active{background:var(--brand-l);border-color:var(--brand)}
 .picks .pick.in{background:var(--warn-l);border-color:#EBC98A}
 .picks.one{grid-template-columns:1fr}
@@ -272,14 +274,14 @@ body.v-driver #toast,body.v-login #toast{bottom:28px}
 
 /* chat */
 .chatlist{flex:1;min-height:120px;overflow-y:auto;padding:6px 2px;margin:0 -4px;overscroll-behavior:contain}
-.bub{max-width:84%;width:-webkit-fit-content;width:fit-content;padding:8px 12px 6px;border-radius:16px;margin:5px 0;font-size:16px;line-height:1.35;overflow-wrap:anywhere;background:#EEF2F2;border-top-left-radius:5px}
+.bub{max-width:84%;width:-webkit-fit-content;width:fit-content;padding:8px 12px 6px;border-radius:16px;margin:5px 0;font-size:16px;line-height:1.35;overflow-wrap:break-word;overflow-wrap:anywhere;background:#EEF2F2;border-top-left-radius:5px}
 .bub.out{background:#D7F3E0;margin-left:auto;border-top-left-radius:16px;border-top-right-radius:5px}
 .bub b{display:block;font-size:12px;color:var(--brand)}
 .bub small{display:block;font-size:11px;color:var(--muted);margin-top:2px;text-align:right}
 .daysep{text-align:center;margin:10px 0 4px}
 .daysep span{display:inline-block;background:var(--grey-l);color:var(--muted);font-size:12px;font-weight:500;padding:2px 12px;border-radius:12px}
 .quick{flex:none;margin:6px -18px 0;padding:2px 18px 8px}
-.quick.wrap{flex-wrap:wrap;overflow:visible;max-height:132px;overflow-y:auto}
+.quick.wrap{display:flex;flex-wrap:wrap;gap:8px;overflow:visible;max-height:132px;overflow-y:auto}
 .send{display:flex;gap:8px;align-items:center;flex:none}
 .send input{flex:1;border-radius:24px;padding:12px 16px}
 .send .go{width:48px;height:48px;flex:none;border-radius:50%;border:0;background:var(--brand);color:#fff;display:flex;align-items:center;justify-content:center}
@@ -300,7 +302,7 @@ nav.tabs button{flex:1;border:0;background:none;padding:7px 2px 8px;font-size:11
 nav.tabs button .nb{width:58px;height:30px;border-radius:15px;display:flex;align-items:center;justify-content:center;transition:background .15s}
 nav.tabs button.on{color:var(--brand-dd);font-weight:700}
 nav.tabs button.on .nb{background:var(--brand-l);color:var(--brand-d)}
-nav.tabs .tb{position:absolute;top:3px;left:50%;margin-left:8px;min-width:18px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:700;line-height:18px;box-shadow:0 0 0 2px #fff}
+nav.tabs .tb{position:absolute;top:3px;left:50%;margin-left:8px!important;margin-top:0!important;min-width:18px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:700;line-height:18px;box-shadow:0 0 0 2px #fff}
 .attn{background:var(--card);border-radius:var(--r);box-shadow:var(--sh);margin-bottom:12px;overflow:hidden}
 .attn .ah{display:flex;align-items:center;gap:8px;padding:10px 14px 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--ink2)}
 .attn .ah .cnt{background:var(--warn);color:#fff;border-radius:10px;min-width:20px;height:20px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;letter-spacing:0}
@@ -312,7 +314,7 @@ nav.tabs .tb{position:absolute;top:3px;left:50%;margin-left:8px;min-width:18px;p
 .attn .al.b .aic{background:var(--info-l);color:var(--info)}
 .attn .al.g .aic{background:var(--brand-l);color:var(--brand-d)}
 .attn .al .atx{flex:1;min-width:0}
-.attn .al .atx small{display:block;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.attn .al .atx small{display:block;color:var(--muted);font-size:12.5px;overflow-wrap:break-word;overflow-wrap:anywhere}
 .attn .al .go{flex:none;color:var(--brand-d);font-weight:700;font-size:13px;display:inline-flex;align-items:center;gap:2px;background:var(--brand-l);padding:6px 10px;border-radius:9px}
 .attn .al>svg:last-child{color:#A9B7B8;flex:none}
 .attn .more{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;border:0;border-top:1px solid var(--line2);background:var(--brand-ll);color:var(--brand-d);font-weight:600;font-size:13.5px;padding:9px}
@@ -358,6 +360,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;heigh
 .acts{display:flex;border-top:1px solid var(--line2)}
 .acts button{flex:1;border:0;background:none;padding:10px 4px;font-size:13px;font-weight:600;color:var(--brand-d);display:flex;align-items:center;justify-content:center;gap:6px;border-right:1px solid var(--line2);position:relative}
 .acts button:last-child{border-right:0}
+.acts .badge{margin-left:0}
 .acts button:active{background:var(--brand-ll)}
 .acts button.nar{flex:.45}
 .acts button:disabled{color:#B5C1C1}
@@ -378,7 +381,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;heigh
 .datenav{display:flex;align-items:center;gap:8px;padding:10px 10px}
 .datebox{flex:1;position:relative;display:flex;align-items:center;justify-content:center;gap:8px;margin:0;padding:9px 10px;border-radius:12px;background:var(--brand-ll);color:var(--ink);font-size:15.5px;font-weight:700;min-height:42px}
 .datebox svg{color:var(--brand-d)}
-.datebox input{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;opacity:0;padding:0;border:0}
+.datebox input{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;opacity:0;padding:0;border:0;margin:0!important}
 .daysum{display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid var(--line2)}
 .daysum:last-child{border-bottom:0}
 .daysum .b{flex:1;min-width:0}
@@ -393,7 +396,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;heigh
 .tl .ev .ei{width:30px;height:30px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:var(--grey-l);color:var(--ink2);position:relative;z-index:1}
 .tl .ev:before{content:"";position:absolute;left:66px;top:0;bottom:0;width:2px;background:var(--line2)}
 .tl .ev:first-child:before{top:20px}.tl .ev:last-child:before{bottom:calc(100% - 20px)}
-.tl .ev .b{flex:1;min-width:0;font-size:14.5px;padding-top:4px;line-height:1.35;overflow-wrap:anywhere}
+.tl .ev .b{flex:1;min-width:0;font-size:14.5px;padding-top:4px;line-height:1.35;overflow-wrap:break-word;overflow-wrap:anywhere}
 .tl .ev .b small{display:block;color:var(--muted);font-size:12.5px}
 .tl .ev .btn.small{margin-top:1px}
 .ei.g{background:var(--ok-l);color:var(--ok)}.ei.r{background:var(--bad-l);color:var(--bad)}.ei.o{background:var(--warn-l);color:var(--warn)}.ei.t{background:var(--brand-l);color:var(--brand-d)}.ei.i{background:var(--info-l);color:var(--info)}
@@ -448,6 +451,40 @@ details.acc.sm>summary .atx b{font-size:15px}
 </style>
 </head>
 <body>
+<script>
+// Written in the oldest style of JavaScript on purpose: it must run where the main script below cannot.
+// If the main script has not finished starting when the page has loaded, this says so instead of leaving an empty page,
+// and keeps the reason for the phone's version record (the screen that starts next reports it).
+// The app is told nothing here. A screen the app fetched is given up by the app itself when it has not been told
+// "started" (webOk) within 12 seconds: it goes back to its built-in screen, so the message says that the app is coming
+// back. When this file is the built-in screen there is nothing to go back to, and the message says what to do.
+(function () {
+  var first = "";
+  window.addEventListener("error", function (e) { if (!first) first = String(e.message || "error") + " @" + (e.lineno || 0); });
+  window.addEventListener("load", function () {
+    setTimeout(function () {
+      if (window.__started) return;
+      var m = /Chrome\/(\d+)/.exec(navigator.userAgent), v = m ? +m[1] : 0, old = v > 0 && v < 74, st = {};
+      try { st = JSON.parse(window.Android.status()) || {}; } catch (e) {}
+      var builtIn = st.bundledWeb !== undefined && st.bundledWeb === st.webVer;   // apps before 1.9 do not say: there this file is never the built-in one
+      var again = "App band karke dobara kholein. Phir bhi na khule to office ko batayein.";
+      try { localStorage.lastErr = JSON.stringify({m: ((st.webVer ? "screen " + st.webVer + " " : "") + "start: " + (first || "did not start") + (v ? " (browser " + v + ")" : "")).slice(0, 180), t: new Date().getTime()}); } catch (e) {}
+      var d = document.createElement("div"), b = "display:block;margin:14px 0 0;padding:13px 14px;border-radius:13px;background:#fff;color:#07525A;font-weight:600;text-align:center;text-decoration:none";
+      d.id = "oldweb";
+      d.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999;overflow:auto;background:#0A6C74;color:#fff;padding:36px 22px;font:16px/1.5 sans-serif";
+      d.innerHTML = "<div style='font-size:21px;font-weight:700;margin-bottom:10px'>" + (old ? "Phone ka browser purana hai" : "App khulne mein dikkat aa rahi hai") + "</div>" +
+        (old ? "<div>Is wajah se app is phone pe theek se nahi khul pa rahi. Play Store mein <b>Android System WebView</b> aur <b>Chrome</b> dono update karein, phir app dobara kholein.</div>" +
+          "<a style='" + b + "' href='https://play.google.com/store/apps/details?id=com.google.android.webview'>Android System WebView update karo</a>" +
+          "<a style='" + b + "' href='https://play.google.com/store/apps/details?id=com.android.chrome'>Chrome update karo</a>" : "") +
+        (!builtIn ? "<div id='oldweb-w' style='margin-top:16px'>Thoda rukiye, app apne aap pichhli screen pe aa jayegi.</div>" : old ? "" : "<div id='oldweb-w' style='margin-top:16px'>" + again + "</div>") +
+        "<div id='oldweb-r' style='margin-top:18px;font-size:12.5px;opacity:.75'></div>";
+      document.body.appendChild(d);
+      document.getElementById("oldweb-r").appendChild(document.createTextNode(old ? "Browser " + v + " (kam se kam 74 chahiye)" : first || "start nahi hui"));
+      if (!builtIn) setTimeout(function () { var w = document.getElementById("oldweb-w"); if (w) w.innerHTML = again; }, 25000);
+    }, 0);
+  });
+})();
+</script>
 
 <!-- LOGIN -->
 <section id="v-login" class="hidden">
@@ -878,6 +915,10 @@ function start() {
   if (S.mustChange) { show("newpw"); return; }
   if (S.role === "admin" || S.role === "master") startAdmin(); else startDriver();
   const v = {n: S.name, r: S.role, a: S.version, w: S.web, t: Date.now()};
+  const bm = /Chrome\/(\d+)/.exec(navigator.userAgent), om = /Android (\d+(?:\.\d+)?)/.exec(navigator.userAgent);
+  if (bm) v.b = +bm[1];
+  if (om) v.o = om[1];
+  try { const st = JSON.parse(A.status()); if (st.pageLost) { v.pl = st.pageLost; v.plt = st.pageLostT; if (st.pageLostCrash) v.plc = 1; } } catch (e) {}
   try { const le = JSON.parse(localStorage.lastErr || "null"); if (le && le.m && (!le.w || String(le.w) === String(S.web))) { v.e = le.m; v.et = le.t; } else if (le) localStorage.removeItem("lastErr"); } catch (e) {}
   api("PUT", "ver/" + S.uid, v).catch(() => {});
 }
@@ -1602,7 +1643,7 @@ function renderLive() {
       (oldApp(x) ? line("phone2", "Purana app " + esc(oldApp(x)), "un") : "") +
       line("clock", (x ? "Update " + ago(x.s) + " pehle" : "Koi update nahi") + (x && x.g === false ? " · GPS OFF" : "")) + "</div>" +
       '<div class="km"><b>' + km1(dk.km) + "</b><span>km aaj</span>" + (dk.f ? '<span style="display:block">start ' + hm(dk.f) + "</span>" : "") + (x && x.b >= 0 ? '<span class="bat' + (x.b <= 15 ? " low" : "") + '">' + ic("battery", 13) + x.b + "%</span>" : "") + "</div></div>" +
-      '<div class="acts"><button data-route="' + id + '">' + ic("nav", 16) + 'Route</button><button data-msg="' + id + '">' + ic("chat", 16) + "Message" + (unread(id) ? '<span class="badge" style="margin-left:0">' + unread(id) + "</span>" : "") + "</button>" +
+      '<div class="acts"><button data-route="' + id + '">' + ic("nav", 16) + 'Route</button><button data-msg="' + id + '">' + ic("chat", 16) + "Message" + (unread(id) ? '<span class="badge">' + unread(id) + "</span>" : "") + "</button>" +
       (u.phone ? '<button data-call="' + id + '">' + ic("phone", 16) + "Call</button>" : "") + '<button class="nar" data-more="' + id + '" aria-label="Aur">' + ic("more", 20) + "</button></div></div>";
   });
   Object.keys(markers).forEach(id => { if (!seen[id]) { map.removeLayer(markers[id]); delete markers[id]; } });
@@ -1870,7 +1911,7 @@ async function photoSheet(day, id, p, ctx, onChange) {
   ctx = ctx || {};
   const end = p.k === "end", f = end ? "e" : "s", place = p.la ? nearPlace(p.la, p.lo) : "";
   const s = sheet("<h3><span>" + esc(p.n) + " · Duty " + (end ? "end" : "start") + "<small>" + dayText(day) + " · " + hm(p.t) + '</small></span></h3><div id="ph-img" class="empty">Photo load ho rahi hai...</div>' +
-    '<div class="row" style="margin-top:10px"><div class="muted" style="display:flex;gap:6px;align-items:flex-start">' + ic("pin", 15) + "<span>" + (p.la ? (place ? '<b style="color:var(--ink)">' + esc(place) + "</b> · " : "") + p.la.toFixed(5) + ", " + p.lo.toFixed(5) + (p.ac ? " (±" + p.ac + " m)" : "") : "Location nahi mili") + "</span></div>" +
+    '<div class="row" style="margin-top:10px"><div class="muted pinrow">' + ic("pin", 15) + "<span>" + (p.la ? (place ? '<b style="color:var(--ink)">' + esc(place) + "</b> · " : "") + p.la.toFixed(5) + ", " + p.lo.toFixed(5) + (p.ac ? " (±" + p.ac + " m)" : "") : "Location nahi mili") + "</span></div>" +
     (p.la ? '<button class="btn small sec" id="ph-map" style="flex:none">Map pe dekho</button>' : "") + "</div>" +
     '<div class="card" style="margin:12px 0 0;box-shadow:none;border:1.5px solid var(--line)"><div id="ph-odo" class="muted">...</div></div>');
   if (p.la) s.querySelector("#ph-map").onclick = () => {
@@ -2953,7 +2994,8 @@ async function loadHistory() {
     histItems = h || {};
     renderHist();
     const vs = Object.values(v || {}).sort((a, b) => String(a.n).localeCompare(b.n)), top = vs.reduce((m, x) => Math.max(m, +x.w || 0), 0);
-    $("#ver-list").innerHTML = vs.length ? vs.map(x => '<div class="item"><span class="ava sm">' + esc(initials(x.n)) + '</span><span class="b"><b>' + esc(x.n) + '</b> <span class="pill">' + esc(x.r || "") + "</span>" + (+x.w < top ? ' <span class="pill o">purani screen</span>' : "") + "<small>v" + esc(x.a) + " · screen " + esc(x.w) + " · " + ago(x.t) + " pehle khola</small>" +
+    $("#ver-list").innerHTML = vs.length ? vs.map(x => '<div class="item"><span class="ava sm">' + esc(initials(x.n)) + '</span><span class="b"><b>' + esc(x.n) + '</b> <span class="pill">' + esc(x.r || "") + "</span>" + (+x.w < top ? ' <span class="pill o">purani screen</span>' : "") + "<small>v" + esc(x.a) + " · screen " + esc(x.w) + (x.o ? " · Android " + esc(x.o) : "") + (x.b ? " · browser " + esc(x.b) : "") + " · " + ago(x.t) + " pehle khola</small>" +
+      (x.pl ? "<small>Page " + esc(x.pl) + " baar band hua" + (x.plt ? ", aakhri baar " + dm(x.plt) : "") + (x.plc ? " (page crash hua)" : " (phone ki memory kam thi)") + "</small>" : "") +
       (x.e ? '<small style="color:var(--bad);font-weight:500">Error: ' + esc(x.e) + (x.et ? " (" + dm(x.et) + ")" : "") + "</small>" : "") + "</span></div>").join("") : '<div class="empty">Abhi kisi ne naya version nahi khola</div>';
   } catch (e) { $("#hist-list").innerHTML = '<div class="err">' + esc(msg(e)) + "</div>"; }
 }
@@ -3009,8 +3051,71 @@ function whatsNew() {
   s.querySelector("#wn-ok").onclick = closeSheet;
 }
 
+// ---------------------------------------------------------------- old phone browsers
+// On a phone whose Android browser part is from before mid-2020 (Chrome 83 and older), "gap" between the items of a row
+// does nothing, so an icon sticks to its text. There the same spacing is put back as margins, read from the style rules of
+// this file. A bare piece of text beside an icon gets a wrapper element, because only an element can carry a margin.
+// Newer phones leave at the first check.
+function oldBrowserSpacing() {
+  let old = window.__noFlexGap;                       // a test sets this to try the fallback in a new browser
+  if (old === undefined) {
+    const t = document.createElement("div");
+    t.style.cssText = "display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden";
+    t.innerHTML = "<i></i><i></i>";
+    document.body.appendChild(t); old = t.scrollHeight !== 1; t.remove();
+  }
+  if (!old) return;
+  const css = [], keep = [], sels = [], multi = [];
+  const read = (rules, wrap) => {
+    for (let i = 0; i < rules.length; i++) {
+      const r = rules[i], s = r.style;
+      if (r.type === 4) { read(r.cssRules, x => wrap("@media " + r.media.mediaText + "{" + x + "}")); continue; }
+      if (r.type !== 1) continue;
+      // an item pushed to the far end by an automatic margin keeps that margin
+      if (s.marginLeft === "auto") keep.push(wrap(r.selectorText + "{margin-left:auto!important}"));
+      if (s.marginTop === "auto") keep.push(wrap(r.selectorText + "{margin-top:auto!important}"));
+      const each = f => r.selectorText.split(",").forEach(x => { x = x.trim(); try { document.querySelector(x); } catch (e) { return; } f(x); });
+      // a kind of row that is told to stay on one line has no lines to space
+      if (s.flexWrap === "nowrap") each(sel => css.push(wrap(sel + ">:not(.hidden){margin-bottom:0}" + sel + ":not(:empty){margin-bottom:" + (s.marginBottom || "0px") + "}")));
+      const cg = parseFloat(s.columnGap) || 0, rg = parseFloat(s.rowGap) || 0;
+      if (!/flex/.test(s.display) || !(cg || rg)) continue;
+      const col = /column/.test(s.flexDirection), lines = s.flexWrap === "wrap";
+      each(sel => {
+        sels.push(sel);
+        if (lines) multi.push(sel);
+        css.push(wrap(sel + "{column-gap:0;row-gap:0}"));
+        // a row that runs over several lines: every item carries the spacing on its right and below, and the row takes the
+        // last line's extra off again at its own lower edge
+        // (a row that scrolls inside a fixed height keeps the extra: there it is only a little more to scroll)
+        css.push(wrap(lines ? sel + ">:not(.hidden){margin-right:" + cg + "px;margin-bottom:" + rg + "px}" + (s.maxHeight || s.overflowY ? "" : sel + ":not(:empty){margin-bottom:calc(" + (s.marginBottom || "0px") + " - " + rg + "px)}")
+          : sel + ">:not(.hidden)~:not(.hidden){margin-" + (col ? "top:" + rg : "left:" + cg) + "px}"));
+      });
+    }
+  };
+  for (let i = 0; i < document.styleSheets.length; i++) { try { read(document.styleSheets[i].cssRules, x => x); } catch (e) {} }
+  if (!sels.length) return;
+  const st = document.createElement("style");
+  st.textContent = css.concat(keep).join("\n");
+  document.head.appendChild(st);
+  const all = sels.join(","), many = multi.join(",");
+  const wrapText = el => {
+    if (!el.firstElementChild && !(many && el.matches(many))) return;   // text alone in a one-line row: nothing beside it to keep away from
+    for (let n = el.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType !== 3 || !/\S/.test(n.nodeValue)) continue;
+      const w = document.createElement("x-t");
+      el.replaceChild(w, n); w.appendChild(n); n = w;
+    }
+  };
+  const scan = n => { if (n.nodeType !== 1) return; if (n.matches(all)) wrapText(n); n.querySelectorAll(all).forEach(wrapText); };
+  scan(document.body);
+  new MutationObserver(ms => ms.forEach(m => { if (m.target.nodeType === 1 && m.target.matches(all)) wrapText(m.target); m.addedNodes.forEach(scan); }))
+    .observe(document.body, {childList: true, subtree: true});
+}
+try { oldBrowserSpacing(); } catch (e) {}
+
 // The screen tells the app that it started properly only after the first screen is really up; if this file fails on a phone, the app goes back to its built-in screen by itself.
 start();
+window.__started = 1;
 try { A.webOk(); } catch (e) {}
 </script>
 </body>
